@@ -6,6 +6,8 @@
 
 /// Approval policy and scope fingerprints.
 pub mod approvals;
+/// Compaction planning and summary validation.
+pub mod compaction;
 /// Prompt/context assembly.
 pub mod context;
 /// Typed failures.
@@ -16,6 +18,8 @@ pub mod model;
 pub mod persistence;
 /// Conversation/message retention pruning.
 pub mod retention;
+/// Skill catalog validation and fingerprints.
+pub mod skill;
 /// Owner-scoped surface SQL.
 pub mod surface_persistence;
 /// Surface catalog and validation.
@@ -24,5 +28,7 @@ pub mod surfaces;
 pub mod title;
 /// Governed tool catalog.
 pub mod tools;
+/// Token estimation and provider usage.
+pub mod usage;
 /// Screen-observation validation.
 pub mod vision;

@@ -116,6 +116,45 @@ pub fn build_context(
     BuiltContext { messages, trimmed }
 }
 
+/// Builds a checkpoint-aware provider context.
+///
+/// Messages before `boundary_seq` are represented by `checkpoint`; the newest
+/// messages after the boundary are kept verbatim. The safety preamble always
+/// stays first.
+#[allow(clippy::too_many_arguments)]
+pub fn build_checkpointed_context(
+    configured_prompt: &str,
+    checkpoint: Option<&str>,
+    boundary_seq: Option<i64>,
+    history: &[MessageRecord],
+    current_content: &str,
+    max_messages: usize,
+    max_chars: usize,
+) -> BuiltContext {
+    let filtered: Vec<MessageRecord> = history
+        .iter()
+        .filter(|message| boundary_seq.is_none_or(|boundary| message.seq >= boundary))
+        .cloned()
+        .collect();
+    let mut built = build_context(
+        configured_prompt,
+        &filtered,
+        current_content,
+        max_messages,
+        max_chars,
+    );
+    if let Some(summary) = checkpoint.filter(|summary| !summary.trim().is_empty()) {
+        built.messages.insert(
+            1,
+            ChatMessage::new(
+                "system",
+                format!("<conversation-checkpoint>\n{summary}\n</conversation-checkpoint>"),
+            ),
+        );
+    }
+    built
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -173,6 +212,36 @@ mod tests {
         let built = build_context("", &history, "now", 10, 20);
         assert!(built.trimmed);
         assert!(built.messages.len() >= 2);
+    }
+
+    #[test]
+    fn checkpoint_replaces_covered_messages_and_keeps_the_tail() {
+        let mut history = vec![
+            message("user", "complete", "old question"),
+            message("agent", "complete", "old answer"),
+            message("user", "complete", "new question"),
+            message("agent", "complete", "new answer"),
+        ];
+        for (index, message) in history.iter_mut().enumerate() {
+            message.seq = index as i64 + 1;
+        }
+        let built = build_checkpointed_context(
+            "",
+            Some("## Objective\n- old fact"),
+            Some(3),
+            &history,
+            "follow up",
+            10,
+            10_000,
+        );
+        assert_eq!(built.messages[0].role, "system");
+        assert!(built.messages[1].content.contains("old fact"));
+        assert!(!built.messages.iter().any(|m| m.content == "old answer"));
+        assert!(built.messages.iter().any(|m| m.content == "new answer"));
+        assert_eq!(
+            built.messages.last().map(|m| m.content.as_str()),
+            Some("follow up")
+        );
     }
 
     #[test]

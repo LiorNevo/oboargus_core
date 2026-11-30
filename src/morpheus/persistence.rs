@@ -11,8 +11,9 @@ use uuid::Uuid;
 
 use crate::morpheus::error::{ErrorCode, MorpheusError};
 use crate::morpheus::model::{
-    ApprovalRecord, ConversationRecord, ConversationSummaryRecord, MessageRecord,
-    StandingApprovalRecord, StepRecord, ToolCallRecord, TurnRecord, UiActionRecord,
+    ApprovalRecord, CompactionRecord, ConversationRecord, ConversationSummaryRecord, MessageRecord,
+    SkillLoadRecord, StandingApprovalRecord, StepRecord, ToolCallRecord, TurnRecord,
+    TurnSkillRecord, UiActionRecord, UsageRecord,
 };
 use crate::morpheus::title::derive_title;
 
@@ -318,6 +319,19 @@ pub async fn get_owned_turn(
     .ok_or_else(|| not_found("turn"))
 }
 
+/// One skill metadata entry captured with a new turn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkillSnapshot {
+    /// Lowercase hyphenated name.
+    pub name: String,
+    /// Catalog description.
+    pub description: String,
+    /// Body fingerprint.
+    pub fingerprint: String,
+    /// Explicitly attached.
+    pub attached: bool,
+}
+
 /// Creates the user message, the agent placeholder, and a queued turn.
 ///
 /// Idempotent on `(conversation_id, client_message_id)`. Returns the existing
@@ -328,6 +342,32 @@ pub async fn create_turn(
     conversation_id: Uuid,
     content: &str,
     client_message_id: &str,
+) -> Result<(MessageRecord, MessageRecord, TurnRecord), MorpheusError> {
+    create_turn_with_metadata(
+        pool,
+        owner_id,
+        conversation_id,
+        content,
+        client_message_id,
+        None,
+        &[],
+    )
+    .await
+}
+
+/// Creates a turn with audit metadata and a skill catalog snapshot.
+///
+/// The metadata stores only the command name, never the resolved template.
+/// Skill rows are metadata only; bodies are never written here.
+#[allow(clippy::too_many_arguments)]
+pub async fn create_turn_with_metadata(
+    pool: &PgPool,
+    owner_id: &str,
+    conversation_id: Uuid,
+    content: &str,
+    client_message_id: &str,
+    command_name: Option<&str>,
+    skills: &[SkillSnapshot],
 ) -> Result<(MessageRecord, MessageRecord, TurnRecord), MorpheusError> {
     let mut tx = pool.begin().await.map_err(db)?;
 
@@ -387,16 +427,20 @@ pub async fn create_turn(
         conversation.title.clone()
     };
 
+    let metadata = command_name
+        .map(|name| serde_json::json!({ "command_name": name }))
+        .unwrap_or_else(|| serde_json::json!({}));
     let user = sqlx::query_as::<_, MessageRecord>(
         "INSERT INTO morpheus_messages \
-            (conversation_id, seq, role, status, content, client_message_id, completed_at) \
-         VALUES ($1, $2, 'user', 'complete', $3, $4, NOW()) \
+            (conversation_id, seq, role, status, content, metadata, client_message_id, completed_at) \
+         VALUES ($1, $2, 'user', 'complete', $3, $4, $5, NOW()) \
          RETURNING id, conversation_id, seq, role, status, content, kind, metadata, client_message_id, \
                    error_code, error_message, context_trimmed, created_at, updated_at, completed_at",
     )
     .bind(conversation_id)
     .bind(user_seq)
     .bind(content)
+    .bind(metadata)
     .bind(client_message_id)
     .fetch_one(&mut *tx)
     .await
@@ -431,6 +475,22 @@ pub async fn create_turn(
     .await
     .map_err(db)?;
 
+    for skill in skills {
+        sqlx::query(
+            "INSERT INTO morpheus_turn_skills \
+                (turn_id, skill_name, description, fingerprint, attached) \
+             VALUES ($1, $2, $3, $4, $5) ON CONFLICT (turn_id, skill_name) DO NOTHING",
+        )
+        .bind(turn.id)
+        .bind(&skill.name)
+        .bind(&skill.description)
+        .bind(&skill.fingerprint)
+        .bind(skill.attached)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+    }
+
     sqlx::query(
         "UPDATE morpheus_conversations \
          SET next_message_seq = next_message_seq + 2, title = $3, updated_at = NOW() \
@@ -461,13 +521,25 @@ pub async fn claim_next_turn(
 
     let active: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM morpheus_turns WHERE conversation_id = $1 AND status IN \
-         ('running','awaiting_approval','awaiting_observation','awaiting_action_result') LIMIT 1",
+         ('running','awaiting_approval','awaiting_observation','awaiting_action_result','awaiting_skill') LIMIT 1",
     )
     .bind(conversation_id)
     .fetch_optional(&mut *tx)
     .await
     .map_err(db)?;
     if active.is_some() {
+        tx.commit().await.map_err(db)?;
+        return Ok(None);
+    }
+    let compacting: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM morpheus_compactions \
+         WHERE conversation_id = $1 AND status IN ('queued','running') LIMIT 1",
+    )
+    .bind(conversation_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db)?;
+    if compacting.is_some() {
         tx.commit().await.map_err(db)?;
         return Ok(None);
     }
@@ -759,7 +831,7 @@ pub async fn list_ui_actions(
 pub async fn has_active_turn(pool: &PgPool, conversation_id: Uuid) -> Result<bool, MorpheusError> {
     let value: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM morpheus_turns WHERE conversation_id = $1 AND status IN \
-         ('running','awaiting_approval','awaiting_observation','awaiting_action_result') LIMIT 1",
+         ('running','awaiting_approval','awaiting_observation','awaiting_action_result','awaiting_skill') LIMIT 1",
     )
     .bind(conversation_id)
     .fetch_optional(pool)
@@ -786,7 +858,7 @@ pub async fn mark_interrupted(pool: &PgPool) -> Result<u64, MorpheusError> {
                 error_message = 'The turn was interrupted. You can retry.', \
                 ended_at = COALESCE(ended_at, NOW()), updated_at = NOW() \
          WHERE status IN ('running', 'awaiting_approval', 'awaiting_observation', \
-                          'awaiting_action_result')",
+                          'awaiting_action_result', 'awaiting_skill')",
     )
     .execute(pool)
     .await
@@ -1332,4 +1404,477 @@ pub async fn retry_turn(
 
     tx.commit().await.map_err(db)?;
     Ok((retry, agent))
+}
+
+/// Loads the latest completed checkpoint for a conversation.
+pub async fn latest_completed_compaction(
+    pool: &PgPool,
+    conversation_id: Uuid,
+) -> Result<Option<CompactionRecord>, MorpheusError> {
+    sqlx::query_as::<_, CompactionRecord>(
+        "SELECT id, conversation_id, turn_id, client_compaction_id, trigger, status, model, \
+                summary, summary_bytes, boundary_seq, covered_through_seq, \
+                estimated_tokens_before, estimated_tokens_after, provider_input_tokens, \
+                provider_output_tokens, error_code, error_message, started_at, completed_at, \
+                created_at, updated_at \
+         FROM morpheus_compactions \
+         WHERE conversation_id = $1 AND status = 'completed' \
+         ORDER BY boundary_seq DESC, created_at DESC LIMIT 1",
+    )
+    .bind(conversation_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db)
+}
+
+/// Loads one owned compaction.
+pub async fn get_owned_compaction(
+    pool: &PgPool,
+    owner_id: &str,
+    compaction_id: Uuid,
+) -> Result<CompactionRecord, MorpheusError> {
+    sqlx::query_as::<_, CompactionRecord>(
+        "SELECT c.id, c.conversation_id, c.turn_id, c.client_compaction_id, c.trigger, c.status, \
+                c.model, c.summary, c.summary_bytes, c.boundary_seq, c.covered_through_seq, \
+                c.estimated_tokens_before, c.estimated_tokens_after, c.provider_input_tokens, \
+                c.provider_output_tokens, c.error_code, c.error_message, c.started_at, \
+                c.completed_at, c.created_at, c.updated_at \
+         FROM morpheus_compactions c JOIN morpheus_conversations cv ON cv.id = c.conversation_id \
+         WHERE c.id = $1 AND cv.owner_id = $2",
+    )
+    .bind(compaction_id)
+    .bind(owner_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db)?
+    .ok_or_else(|| not_found("compaction"))
+}
+
+/// Loads a compaction without re-checking ownership (caller already did).
+pub async fn get_compaction(
+    pool: &PgPool,
+    compaction_id: Uuid,
+) -> Result<Option<CompactionRecord>, MorpheusError> {
+    sqlx::query_as::<_, CompactionRecord>(
+        "SELECT id, conversation_id, turn_id, client_compaction_id, trigger, status, model, \
+                summary, summary_bytes, boundary_seq, covered_through_seq, \
+                estimated_tokens_before, estimated_tokens_after, provider_input_tokens, \
+                provider_output_tokens, error_code, error_message, started_at, completed_at, \
+                created_at, updated_at \
+         FROM morpheus_compactions WHERE id = $1",
+    )
+    .bind(compaction_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db)
+}
+
+/// Lists owned compactions newest first.
+pub async fn list_compactions(
+    pool: &PgPool,
+    owner_id: &str,
+    conversation_id: Uuid,
+    limit: i64,
+) -> Result<Vec<CompactionRecord>, MorpheusError> {
+    sqlx::query_as::<_, CompactionRecord>(
+        "SELECT c.id, c.conversation_id, c.turn_id, c.client_compaction_id, c.trigger, c.status, \
+                c.model, c.summary, c.summary_bytes, c.boundary_seq, c.covered_through_seq, \
+                c.estimated_tokens_before, c.estimated_tokens_after, c.provider_input_tokens, \
+                c.provider_output_tokens, c.error_code, c.error_message, c.started_at, \
+                c.completed_at, c.created_at, c.updated_at \
+         FROM morpheus_compactions c JOIN morpheus_conversations cv ON cv.id = c.conversation_id \
+         WHERE c.conversation_id = $1 AND cv.owner_id = $2 \
+         ORDER BY c.created_at DESC LIMIT $3",
+    )
+    .bind(conversation_id)
+    .bind(owner_id)
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+    .map_err(db)
+}
+
+/// Creates a queued compaction.
+pub async fn create_compaction(
+    pool: &PgPool,
+    conversation_id: Uuid,
+    turn_id: Option<Uuid>,
+    client_compaction_id: Option<&str>,
+    trigger: &str,
+    model: &str,
+) -> Result<CompactionRecord, MorpheusError> {
+    sqlx::query_as::<_, CompactionRecord>(
+        "INSERT INTO morpheus_compactions \
+            (conversation_id, turn_id, client_compaction_id, trigger, status, model) \
+         VALUES ($1, $2, $3, $4, 'queued', $5) \
+         RETURNING id, conversation_id, turn_id, client_compaction_id, trigger, status, model, \
+                   summary, summary_bytes, boundary_seq, covered_through_seq, \
+                   estimated_tokens_before, estimated_tokens_after, provider_input_tokens, \
+                   provider_output_tokens, error_code, error_message, started_at, completed_at, \
+                   created_at, updated_at",
+    )
+    .bind(conversation_id)
+    .bind(turn_id)
+    .bind(client_compaction_id)
+    .bind(trigger)
+    .bind(model)
+    .fetch_one(pool)
+    .await
+    .map_err(db)
+}
+
+/// Sets a compaction's status and optional error/window.
+pub async fn set_compaction_status(
+    pool: &PgPool,
+    compaction_id: Uuid,
+    status: &str,
+    error_code: Option<&str>,
+    error_message: Option<&str>,
+) -> Result<(), MorpheusError> {
+    sqlx::query(
+        "UPDATE morpheus_compactions SET status = $2, error_code = $3, error_message = $4, \
+                started_at = CASE WHEN $2 = 'running' THEN COALESCE(started_at, NOW()) ELSE started_at END, \
+                completed_at = CASE WHEN $2 IN ('completed','failed','cancelled') \
+                    THEN COALESCE(completed_at, NOW()) ELSE completed_at END, \
+                updated_at = NOW() WHERE id = $1 \
+                AND status IN ('queued','running')",
+    )
+    .bind(compaction_id)
+    .bind(status)
+    .bind(error_code)
+    .bind(error_message)
+    .execute(pool)
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
+/// Completes a compaction and stores its checkpoint.
+#[allow(clippy::too_many_arguments)]
+pub async fn complete_compaction(
+    pool: &PgPool,
+    compaction_id: Uuid,
+    summary: &str,
+    boundary_seq: i64,
+    covered_through_seq: i64,
+    estimated_tokens_before: i32,
+    estimated_tokens_after: i32,
+    provider_input_tokens: Option<i32>,
+    provider_output_tokens: Option<i32>,
+) -> Result<bool, MorpheusError> {
+    let result = sqlx::query(
+        "UPDATE morpheus_compactions SET status = 'completed', summary = $2, \
+                summary_bytes = octet_length($2), boundary_seq = $3, covered_through_seq = $4, \
+                estimated_tokens_before = $5, estimated_tokens_after = $6, \
+                provider_input_tokens = $7, provider_output_tokens = $8, completed_at = NOW(), \
+                updated_at = NOW() WHERE id = $1 AND status = 'running'",
+    )
+    .bind(compaction_id)
+    .bind(summary)
+    .bind(boundary_seq)
+    .bind(covered_through_seq)
+    .bind(estimated_tokens_before)
+    .bind(estimated_tokens_after)
+    .bind(provider_input_tokens)
+    .bind(provider_output_tokens)
+    .execute(pool)
+    .await
+    .map_err(db)?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// True when the conversation has a queued or running compaction.
+pub async fn has_active_compaction(
+    pool: &PgPool,
+    conversation_id: Uuid,
+) -> Result<bool, MorpheusError> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM morpheus_compactions \
+         WHERE conversation_id = $1 AND status IN ('queued','running')",
+    )
+    .bind(conversation_id)
+    .fetch_one(pool)
+    .await
+    .map_err(db)?;
+    Ok(count > 0)
+}
+
+/// Finds a manual compaction by idempotency key.
+pub async fn find_compaction_by_client_id(
+    pool: &PgPool,
+    conversation_id: Uuid,
+    client_compaction_id: &str,
+) -> Result<Option<CompactionRecord>, MorpheusError> {
+    sqlx::query_as::<_, CompactionRecord>(
+        "SELECT id, conversation_id, turn_id, client_compaction_id, trigger, status, model, \
+                summary, summary_bytes, boundary_seq, covered_through_seq, \
+                estimated_tokens_before, estimated_tokens_after, provider_input_tokens, \
+                provider_output_tokens, error_code, error_message, started_at, completed_at, \
+                created_at, updated_at \
+         FROM morpheus_compactions WHERE conversation_id = $1 AND client_compaction_id = $2",
+    )
+    .bind(conversation_id)
+    .bind(client_compaction_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db)
+}
+
+/// Inserts one provider-call usage record.
+#[allow(clippy::too_many_arguments)]
+pub async fn insert_usage(
+    pool: &PgPool,
+    conversation_id: Uuid,
+    turn_id: Uuid,
+    message_id: Uuid,
+    provider_call_index: i32,
+    model: &str,
+    usage: crate::morpheus::usage::ProviderUsage,
+    raw: Value,
+) -> Result<(), MorpheusError> {
+    sqlx::query(
+        "INSERT INTO morpheus_usage \
+            (conversation_id, turn_id, message_id, provider_call_index, model, input_tokens, \
+             cached_tokens, output_tokens, reasoning_tokens, total_tokens, raw) \
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) \
+         ON CONFLICT (turn_id, provider_call_index) DO NOTHING",
+    )
+    .bind(conversation_id)
+    .bind(turn_id)
+    .bind(message_id)
+    .bind(provider_call_index)
+    .bind(model)
+    .bind(usage.input_tokens as i32)
+    .bind(usage.cached_tokens as i32)
+    .bind(usage.output_tokens as i32)
+    .bind(usage.reasoning_tokens as i32)
+    .bind(usage.total_tokens as i32)
+    .bind(raw)
+    .execute(pool)
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
+/// Loads the latest usage anchor for a conversation/model.
+pub async fn latest_usage(
+    pool: &PgPool,
+    conversation_id: Uuid,
+    model: &str,
+) -> Result<Option<UsageRecord>, MorpheusError> {
+    sqlx::query_as::<_, UsageRecord>(
+        "SELECT id, conversation_id, turn_id, message_id, provider_call_index, model, \
+                input_tokens, cached_tokens, output_tokens, reasoning_tokens, total_tokens, raw, \
+                created_at \
+         FROM morpheus_usage WHERE conversation_id = $1 AND model = $2 \
+         ORDER BY created_at DESC LIMIT 1",
+    )
+    .bind(conversation_id)
+    .bind(model)
+    .fetch_optional(pool)
+    .await
+    .map_err(db)
+}
+
+/// Inserts a turn-skill metadata snapshot.
+pub async fn insert_turn_skill(
+    pool: &PgPool,
+    turn_id: Uuid,
+    skill_name: &str,
+    description: &str,
+    fingerprint: &str,
+    attached: bool,
+) -> Result<(), MorpheusError> {
+    sqlx::query(
+        "INSERT INTO morpheus_turn_skills \
+            (turn_id, skill_name, description, fingerprint, attached) \
+         VALUES ($1,$2,$3,$4,$5) ON CONFLICT (turn_id, skill_name) DO NOTHING",
+    )
+    .bind(turn_id)
+    .bind(skill_name)
+    .bind(description)
+    .bind(fingerprint)
+    .bind(attached)
+    .execute(pool)
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
+/// Purges turn-scoped skill bodies while retaining audit metadata.
+pub async fn purge_skill_loads_for_turn(pool: &PgPool, turn_id: Uuid) -> Result<(), MorpheusError> {
+    sqlx::query(
+        "UPDATE morpheus_skill_loads SET content = NULL, content_bytes = 0 \
+         WHERE turn_id = $1",
+    )
+    .bind(turn_id)
+    .execute(pool)
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
+/// Lists the turn's skill metadata snapshot.
+pub async fn list_turn_skills(
+    pool: &PgPool,
+    turn_id: Uuid,
+) -> Result<Vec<TurnSkillRecord>, MorpheusError> {
+    sqlx::query_as::<_, TurnSkillRecord>(
+        "SELECT id, turn_id, skill_name, description, fingerprint, attached, created_at \
+         FROM morpheus_turn_skills WHERE turn_id = $1 ORDER BY skill_name",
+    )
+    .bind(turn_id)
+    .fetch_all(pool)
+    .await
+    .map_err(db)
+}
+
+/// Creates one turn-scoped skill load request.
+#[allow(clippy::too_many_arguments)]
+pub async fn create_skill_load(
+    pool: &PgPool,
+    turn_id: Uuid,
+    provider_call_id: &str,
+    skill_name: &str,
+    fingerprint: &str,
+    trigger: &str,
+    ttl_seconds: u64,
+) -> Result<SkillLoadRecord, MorpheusError> {
+    sqlx::query_as::<_, SkillLoadRecord>(
+        "INSERT INTO morpheus_skill_loads \
+            (turn_id, provider_call_id, skill_name, fingerprint, trigger, status, expires_at) \
+         VALUES ($1, $2, $3, $4, $5, 'requested', NOW() + make_interval(secs => $6)) \
+         ON CONFLICT (turn_id, provider_call_id) DO UPDATE SET skill_name = EXCLUDED.skill_name \
+         RETURNING id, turn_id, provider_call_id, skill_name, fingerprint, trigger, status, \
+                   content, content_bytes, error_code, error_message, requested_at, responded_at, \
+                   completed_at, expires_at",
+    )
+    .bind(turn_id)
+    .bind(provider_call_id)
+    .bind(skill_name)
+    .bind(fingerprint)
+    .bind(trigger)
+    .bind(ttl_seconds as f64)
+    .fetch_one(pool)
+    .await
+    .map_err(db)
+}
+
+/// Loads one skill request for a turn.
+pub async fn get_skill_load(
+    pool: &PgPool,
+    turn_id: Uuid,
+    load_id: Uuid,
+) -> Result<SkillLoadRecord, MorpheusError> {
+    sqlx::query_as::<_, SkillLoadRecord>(
+        "SELECT id, turn_id, provider_call_id, skill_name, fingerprint, trigger, status, \
+                content, content_bytes, error_code, error_message, requested_at, responded_at, \
+                completed_at, expires_at \
+         FROM morpheus_skill_loads WHERE id = $1 AND turn_id = $2",
+    )
+    .bind(load_id)
+    .bind(turn_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db)?
+    .ok_or_else(|| not_found("skill load"))
+}
+
+/// Lists pending skill requests for a turn.
+pub async fn list_pending_skill_loads(
+    pool: &PgPool,
+    turn_id: Uuid,
+) -> Result<Vec<SkillLoadRecord>, MorpheusError> {
+    sqlx::query_as::<_, SkillLoadRecord>(
+        "SELECT id, turn_id, provider_call_id, skill_name, fingerprint, trigger, status, \
+                content, content_bytes, error_code, error_message, requested_at, responded_at, \
+                completed_at, expires_at \
+         FROM morpheus_skill_loads WHERE turn_id = $1 AND status = 'requested' \
+         ORDER BY requested_at, id",
+    )
+    .bind(turn_id)
+    .fetch_all(pool)
+    .await
+    .map_err(db)
+}
+
+/// Lists every skill request for a turn.
+pub async fn list_skill_loads(
+    pool: &PgPool,
+    turn_id: Uuid,
+) -> Result<Vec<SkillLoadRecord>, MorpheusError> {
+    sqlx::query_as::<_, SkillLoadRecord>(
+        "SELECT id, turn_id, provider_call_id, skill_name, fingerprint, trigger, status, \
+                content, content_bytes, error_code, error_message, requested_at, responded_at, \
+                completed_at, expires_at \
+         FROM morpheus_skill_loads WHERE turn_id = $1 ORDER BY requested_at, id",
+    )
+    .bind(turn_id)
+    .fetch_all(pool)
+    .await
+    .map_err(db)
+}
+
+/// Marks a requested skill load as loaded with its turn-scoped body.
+pub async fn complete_skill_load(
+    pool: &PgPool,
+    turn_id: Uuid,
+    load_id: Uuid,
+    content: &str,
+) -> Result<bool, MorpheusError> {
+    let result = sqlx::query(
+        "UPDATE morpheus_skill_loads \
+         SET status = 'loaded', content = $3, content_bytes = octet_length($3), \
+             responded_at = NOW(), completed_at = NOW() \
+         WHERE id = $1 AND turn_id = $2 AND status = 'requested'",
+    )
+    .bind(load_id)
+    .bind(turn_id)
+    .bind(content)
+    .execute(pool)
+    .await
+    .map_err(db)?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Marks a requested skill load unavailable or failed.
+pub async fn fail_skill_load(
+    pool: &PgPool,
+    turn_id: Uuid,
+    load_id: Uuid,
+    status: &str,
+    error_code: &str,
+    error_message: &str,
+) -> Result<bool, MorpheusError> {
+    let result = sqlx::query(
+        "UPDATE morpheus_skill_loads \
+         SET status = $3, error_code = $4, error_message = $5, responded_at = NOW(), \
+             completed_at = NOW() \
+         WHERE id = $1 AND turn_id = $2 AND status = 'requested'",
+    )
+    .bind(load_id)
+    .bind(turn_id)
+    .bind(status)
+    .bind(error_code)
+    .bind(error_message)
+    .execute(pool)
+    .await
+    .map_err(db)?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Times out skill loads whose browser response did not arrive.
+pub async fn expire_skill_loads(pool: &PgPool, turn_id: Uuid) -> Result<u64, MorpheusError> {
+    let result = sqlx::query(
+        "UPDATE morpheus_skill_loads \
+         SET status = 'timed_out', error_code = 'skill_unavailable', \
+             error_message = 'The browser did not provide the skill in time.', \
+             completed_at = NOW() \
+         WHERE turn_id = $1 AND status = 'requested' AND expires_at <= NOW()",
+    )
+    .bind(turn_id)
+    .execute(pool)
+    .await
+    .map_err(db)?;
+    Ok(result.rows_affected())
 }

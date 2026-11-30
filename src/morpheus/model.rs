@@ -82,6 +82,8 @@ pub enum TurnStatus {
     AwaitingObservation,
     /// Waiting for a UI action result.
     AwaitingActionResult,
+    /// Waiting for the browser to provide a requested skill body.
+    AwaitingSkill,
     /// Finished successfully.
     Completed,
     /// Stopped by the user or a limit.
@@ -99,6 +101,7 @@ impl TurnStatus {
             Self::AwaitingApproval => "awaiting_approval",
             Self::AwaitingObservation => "awaiting_observation",
             Self::AwaitingActionResult => "awaiting_action_result",
+            Self::AwaitingSkill => "awaiting_skill",
             Self::Completed => "completed",
             Self::Stopped => "stopped",
             Self::Failed => "failed",
@@ -129,6 +132,10 @@ pub enum StepKind {
     Notice,
     /// A rendered interactive surface.
     Surface,
+    /// Context compaction.
+    Compaction,
+    /// Skill load or attachment.
+    Skill,
 }
 
 impl StepKind {
@@ -142,8 +149,220 @@ impl StepKind {
             Self::Answer => "answer",
             Self::Notice => "notice",
             Self::Surface => "surface",
+            Self::Compaction => "compaction",
+            Self::Skill => "skill",
         }
     }
+}
+
+/// Why a compaction was created.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompactionTrigger {
+    /// Context threshold reached automatically.
+    Automatic,
+    /// Requested by `/compact`.
+    Manual,
+    /// Provider rejected the request as too long.
+    Overflow,
+}
+
+impl CompactionTrigger {
+    /// Database text value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Automatic => "automatic",
+            Self::Manual => "manual",
+            Self::Overflow => "overflow",
+        }
+    }
+}
+
+/// Lifecycle of a compaction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompactionStatus {
+    /// Waiting for a worker.
+    Queued,
+    /// Summary generation in progress.
+    Running,
+    /// Checkpoint is usable.
+    Completed,
+    /// Compaction failed; original history remains authoritative.
+    Failed,
+    /// Stopped by the user.
+    Cancelled,
+}
+
+impl CompactionStatus {
+    /// Database text value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Queued => "queued",
+            Self::Running => "running",
+            Self::Completed => "completed",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+        }
+    }
+}
+
+/// A durable compaction checkpoint.
+#[derive(Debug, Clone, FromRow, Serialize)]
+pub struct CompactionRecord {
+    /// Compaction id.
+    pub id: Uuid,
+    /// Conversation id.
+    pub conversation_id: Uuid,
+    /// Turn that triggered an automatic/overflow compaction.
+    pub turn_id: Option<Uuid>,
+    /// Manual idempotency key.
+    pub client_compaction_id: Option<String>,
+    /// Trigger kind.
+    pub trigger: String,
+    /// Lifecycle state.
+    pub status: String,
+    /// Summary model.
+    pub model: String,
+    /// Structured summary.
+    pub summary: Option<String>,
+    /// Summary size guard.
+    pub summary_bytes: i32,
+    /// First user message retained verbatim.
+    pub boundary_seq: Option<i64>,
+    /// Last message covered by the summary.
+    pub covered_through_seq: Option<i64>,
+    /// Estimated request size before compaction.
+    pub estimated_tokens_before: Option<i32>,
+    /// Estimated request size after compaction.
+    pub estimated_tokens_after: Option<i32>,
+    /// Summary input tokens.
+    pub provider_input_tokens: Option<i32>,
+    /// Summary output tokens.
+    pub provider_output_tokens: Option<i32>,
+    /// Failure code.
+    pub error_code: Option<String>,
+    /// User-safe failure message.
+    pub error_message: Option<String>,
+    /// Start instant.
+    pub started_at: Option<DateTime<Utc>>,
+    /// Completion instant.
+    pub completed_at: Option<DateTime<Utc>>,
+    /// Creation instant.
+    pub created_at: DateTime<Utc>,
+    /// Last update.
+    pub updated_at: DateTime<Utc>,
+}
+
+/// One provider-call usage record.
+#[derive(Debug, Clone, FromRow, Serialize)]
+pub struct UsageRecord {
+    /// Usage id.
+    pub id: Uuid,
+    /// Conversation id.
+    pub conversation_id: Uuid,
+    /// Turn id.
+    pub turn_id: Uuid,
+    /// Agent message id.
+    pub message_id: Uuid,
+    /// One-based provider call index within the turn.
+    pub provider_call_index: i32,
+    /// Model reported or configured.
+    pub model: String,
+    /// Input tokens.
+    pub input_tokens: i32,
+    /// Cached input tokens.
+    pub cached_tokens: i32,
+    /// Output tokens.
+    pub output_tokens: i32,
+    /// Reasoning tokens.
+    pub reasoning_tokens: i32,
+    /// Reported total.
+    pub total_tokens: i32,
+    /// Raw usage object.
+    pub raw: Value,
+    /// Creation instant.
+    pub created_at: DateTime<Utc>,
+}
+
+/// One enabled skill entry in the per-turn catalog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillCatalogEntry {
+    /// Client skill id.
+    pub id: String,
+    /// Lowercase hyphenated name.
+    pub name: String,
+    /// Selection description.
+    pub description: String,
+    /// Body fingerprint.
+    pub fingerprint: String,
+}
+
+/// An explicitly attached skill with its body.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachedSkill {
+    /// Client skill id.
+    pub id: String,
+    /// Lowercase hyphenated name.
+    pub name: String,
+    /// Body fingerprint.
+    pub fingerprint: String,
+    /// Skill body, sent only when explicitly attached.
+    pub body: String,
+}
+
+/// A turn-skill metadata snapshot row.
+#[derive(Debug, Clone, FromRow, Serialize)]
+pub struct TurnSkillRecord {
+    /// Snapshot id.
+    pub id: Uuid,
+    /// Turn id.
+    pub turn_id: Uuid,
+    /// Lowercase hyphenated name.
+    pub skill_name: String,
+    /// Catalog description.
+    pub description: String,
+    /// Body fingerprint.
+    pub fingerprint: String,
+    /// Explicitly attached.
+    pub attached: bool,
+    /// Creation instant.
+    pub created_at: DateTime<Utc>,
+}
+
+/// One turn-scoped skill load.
+#[derive(Debug, Clone, FromRow, Serialize)]
+pub struct SkillLoadRecord {
+    /// Load id.
+    pub id: Uuid,
+    /// Turn id.
+    pub turn_id: Uuid,
+    /// Provider tool-call id.
+    pub provider_call_id: String,
+    /// Skill name.
+    pub skill_name: String,
+    /// Expected body fingerprint.
+    pub fingerprint: String,
+    /// `automatic` or `attached`.
+    pub trigger: String,
+    /// Lifecycle state.
+    pub status: String,
+    /// Turn-scoped body.
+    pub content: Option<String>,
+    /// Body byte count.
+    pub content_bytes: i32,
+    /// Failure code.
+    pub error_code: Option<String>,
+    /// User-safe failure.
+    pub error_message: Option<String>,
+    /// Request instant.
+    pub requested_at: DateTime<Utc>,
+    /// Response instant.
+    pub responded_at: Option<DateTime<Utc>>,
+    /// Completion instant.
+    pub completed_at: Option<DateTime<Utc>>,
+    /// Request expiry.
+    pub expires_at: DateTime<Utc>,
 }
 
 /// Status of a step.

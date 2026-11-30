@@ -69,6 +69,28 @@ pub enum ErrorCode {
     Interrupted,
     /// A turn limit was reached.
     TurnLimit,
+    /// Compaction is disabled, unavailable, or has nothing to compact.
+    CompactionUnavailable,
+    /// Another compaction is already running.
+    CompactionBusy,
+    /// Summary generation or validation failed.
+    CompactionFailed,
+    /// The provider rejected the request as too long.
+    ContextOverflow,
+    /// Automatic compaction cannot run without a known window.
+    ContextWindowUnknown,
+    /// A requested skill is not available.
+    SkillUnavailable,
+    /// A skill changed since its catalog fingerprint was sent.
+    SkillChanged,
+    /// A skill body exceeds the configured limit.
+    SkillTooLarge,
+    /// The skill catalog exceeds the configured limit.
+    SkillCatalogTooLarge,
+    /// A skill-load response conflicts with the load state.
+    SkillLoadConflict,
+    /// A skill load does not exist or is not owned.
+    SkillLoadNotFound,
     /// The answer hit its stored limit.
     AnswerTruncated,
     /// The queue is full.
@@ -110,6 +132,17 @@ impl ErrorCode {
             Self::ObservationRejected => "observation_rejected",
             Self::Interrupted => "interrupted",
             Self::TurnLimit => "turn_limit",
+            Self::CompactionUnavailable => "compaction_unavailable",
+            Self::CompactionBusy => "compaction_busy",
+            Self::CompactionFailed => "compaction_failed",
+            Self::ContextOverflow => "context_overflow",
+            Self::ContextWindowUnknown => "context_window_unknown",
+            Self::SkillUnavailable => "skill_unavailable",
+            Self::SkillChanged => "skill_changed",
+            Self::SkillTooLarge => "skill_too_large",
+            Self::SkillCatalogTooLarge => "skill_catalog_too_large",
+            Self::SkillLoadConflict => "skill_load_conflict",
+            Self::SkillLoadNotFound => "skill_load_not_found",
             Self::AnswerTruncated => "answer_truncated",
             Self::QueueFull => "queue_full",
             Self::Infrastructure => "internal_error",
@@ -152,6 +185,17 @@ impl ErrorCode {
             Self::ObservationRejected => "The screen capture could not be accepted.",
             Self::Interrupted => "The turn was interrupted. You can retry.",
             Self::TurnLimit => "Morpheus stopped at the execution limit.",
+            Self::CompactionUnavailable => "There is nothing to compact yet.",
+            Self::CompactionBusy => "A conversation compaction is already running.",
+            Self::CompactionFailed => "The conversation could not be condensed.",
+            Self::ContextOverflow => "This conversation is too long to send to the model.",
+            Self::ContextWindowUnknown => "The model context window is not configured.",
+            Self::SkillUnavailable => "That skill is not available.",
+            Self::SkillChanged => "The skill changed in this browser.",
+            Self::SkillTooLarge => "That skill is too large.",
+            Self::SkillCatalogTooLarge => "Too many skills are enabled.",
+            Self::SkillLoadConflict => "That skill load is no longer pending.",
+            Self::SkillLoadNotFound => "That skill load could not be found.",
             Self::AnswerTruncated => "The answer was cut off because it reached the length limit.",
             Self::QueueFull => "There are too many queued messages.",
             Self::Infrastructure => "Something went wrong on the server.",
@@ -320,6 +364,17 @@ mod tests {
             (ErrorCode::ObservationRejected, "observation_rejected"),
             (ErrorCode::Interrupted, "interrupted"),
             (ErrorCode::TurnLimit, "turn_limit"),
+            (ErrorCode::CompactionUnavailable, "compaction_unavailable"),
+            (ErrorCode::CompactionBusy, "compaction_busy"),
+            (ErrorCode::CompactionFailed, "compaction_failed"),
+            (ErrorCode::ContextOverflow, "context_overflow"),
+            (ErrorCode::ContextWindowUnknown, "context_window_unknown"),
+            (ErrorCode::SkillUnavailable, "skill_unavailable"),
+            (ErrorCode::SkillChanged, "skill_changed"),
+            (ErrorCode::SkillTooLarge, "skill_too_large"),
+            (ErrorCode::SkillCatalogTooLarge, "skill_catalog_too_large"),
+            (ErrorCode::SkillLoadConflict, "skill_load_conflict"),
+            (ErrorCode::SkillLoadNotFound, "skill_load_not_found"),
             (ErrorCode::AnswerTruncated, "answer_truncated"),
             (ErrorCode::QueueFull, "queue_full"),
             (ErrorCode::Infrastructure, "internal_error"),
