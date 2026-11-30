@@ -251,3 +251,67 @@ async fn checkpoint_tables_and_owner_scoped_queries_round_trip() {
         .await
         .expect("purge");
 }
+
+#[tokio::test]
+async fn queued_compaction_waits_for_turns_and_claims_once() {
+    let Some((pool, _guard)) = tx_pool().await else {
+        return;
+    };
+    let owner = "compaction-queue-owner";
+    let conversation = persistence::create_conversation(&pool, owner, Uuid::new_v4())
+        .await
+        .expect("conversation");
+    let compaction = persistence::create_compaction(
+        &pool,
+        conversation.id,
+        None,
+        Some("queue-1"),
+        "manual",
+        "test-model",
+    )
+    .await
+    .expect("compaction");
+    let (_user, _agent, turn) =
+        persistence::create_turn(&pool, owner, conversation.id, "Queued turn", "queue-turn-1")
+            .await
+            .expect("turn");
+
+    assert!(
+        !persistence::has_running_compaction(&pool, conversation.id)
+            .await
+            .expect("running check")
+    );
+    let claimed = persistence::claim_next_turn(&pool, conversation.id)
+        .await
+        .expect("claim turn")
+        .expect("queued turns run before a queued compaction");
+    assert_eq!(claimed.id, turn.id);
+    assert!(
+        persistence::claim_queued_compaction(&pool, conversation.id)
+            .await
+            .expect("claim compaction")
+            .is_none(),
+        "a running turn keeps the compaction queued"
+    );
+
+    persistence::set_turn_status(&pool, turn.id, "completed", None, None, None)
+        .await
+        .expect("turn complete");
+    let claimed = persistence::claim_queued_compaction(&pool, conversation.id)
+        .await
+        .expect("claim compaction")
+        .expect("queued compaction");
+    assert_eq!(claimed.id, compaction.id);
+    assert_eq!(claimed.status, "running");
+    assert!(
+        persistence::has_running_compaction(&pool, conversation.id)
+            .await
+            .expect("running check")
+    );
+    assert!(
+        persistence::claim_queued_compaction(&pool, conversation.id)
+            .await
+            .expect("second claim")
+            .is_none()
+    );
+}

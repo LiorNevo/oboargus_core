@@ -533,7 +533,7 @@ pub async fn claim_next_turn(
     }
     let compacting: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM morpheus_compactions \
-         WHERE conversation_id = $1 AND status IN ('queued','running') LIMIT 1",
+         WHERE conversation_id = $1 AND status = 'running' LIMIT 1",
     )
     .bind(conversation_id)
     .fetch_optional(&mut *tx)
@@ -1597,6 +1597,84 @@ pub async fn has_active_compaction(
     .await
     .map_err(db)?;
     Ok(count > 0)
+}
+
+/// True when the conversation has a running compaction.
+pub async fn has_running_compaction(
+    pool: &PgPool,
+    conversation_id: Uuid,
+) -> Result<bool, MorpheusError> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM morpheus_compactions \
+         WHERE conversation_id = $1 AND status = 'running'",
+    )
+    .bind(conversation_id)
+    .fetch_one(pool)
+    .await
+    .map_err(db)?;
+    Ok(count > 0)
+}
+
+/// Loads the conversation's queued or running compaction, if one exists.
+pub async fn active_compaction(
+    pool: &PgPool,
+    conversation_id: Uuid,
+) -> Result<Option<CompactionRecord>, MorpheusError> {
+    sqlx::query_as::<_, CompactionRecord>(
+        "SELECT id, conversation_id, turn_id, client_compaction_id, trigger, status, model, \
+                summary, summary_bytes, boundary_seq, covered_through_seq, \
+                estimated_tokens_before, estimated_tokens_after, provider_input_tokens, \
+                provider_output_tokens, error_code, error_message, started_at, completed_at, \
+                created_at, updated_at \
+         FROM morpheus_compactions \
+         WHERE conversation_id = $1 AND status IN ('queued','running') \
+         ORDER BY created_at, id LIMIT 1",
+    )
+    .bind(conversation_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db)
+}
+
+/// Claims the oldest queued compaction once the conversation has no turns.
+///
+/// The `NOT EXISTS` guards make the claim atomic with respect to new turns and
+/// a concurrently running compaction. `SKIP LOCKED` keeps rival scheduler
+/// passes from claiming the same row.
+pub async fn claim_queued_compaction(
+    pool: &PgPool,
+    conversation_id: Uuid,
+) -> Result<Option<CompactionRecord>, MorpheusError> {
+    sqlx::query_as::<_, CompactionRecord>(
+        "WITH next AS ( \
+            SELECT c.id FROM morpheus_compactions c \
+            WHERE c.conversation_id = $1 AND c.status = 'queued' \
+              AND NOT EXISTS ( \
+                  SELECT 1 FROM morpheus_compactions running \
+                  WHERE running.conversation_id = $1 AND running.status = 'running' \
+              ) \
+              AND NOT EXISTS ( \
+                  SELECT 1 FROM morpheus_turns t \
+                  WHERE t.conversation_id = $1 AND t.status IN \
+                    ('queued','running','awaiting_approval','awaiting_observation', \
+                     'awaiting_action_result','awaiting_skill') \
+              ) \
+            ORDER BY c.created_at, c.id LIMIT 1 \
+            FOR UPDATE SKIP LOCKED \
+         ) \
+         UPDATE morpheus_compactions c \
+         SET status = 'running', started_at = COALESCE(c.started_at, NOW()), updated_at = NOW() \
+         FROM next WHERE c.id = next.id \
+         RETURNING c.id, c.conversation_id, c.turn_id, c.client_compaction_id, c.trigger, \
+                   c.status, c.model, c.summary, c.summary_bytes, c.boundary_seq, \
+                   c.covered_through_seq, c.estimated_tokens_before, c.estimated_tokens_after, \
+                   c.provider_input_tokens, c.provider_output_tokens, c.error_code, \
+                   c.error_message, c.started_at, c.completed_at, c.created_at, c.updated_at",
+    )
+    .bind(conversation_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(db)
 }
 
 /// Finds a manual compaction by idempotency key.
