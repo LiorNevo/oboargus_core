@@ -127,6 +127,8 @@ pub enum StepKind {
     Answer,
     /// User-facing notice.
     Notice,
+    /// A rendered interactive surface.
+    Surface,
 }
 
 impl StepKind {
@@ -139,6 +141,7 @@ impl StepKind {
             Self::Observation => "observation",
             Self::Answer => "answer",
             Self::Notice => "notice",
+            Self::Surface => "surface",
         }
     }
 }
@@ -461,6 +464,10 @@ pub struct MessageRecord {
     pub status: String,
     /// Displayed content.
     pub content: String,
+    /// Message kind (`text` or `surface_action`).
+    pub kind: String,
+    /// Redacted public action metadata.
+    pub metadata: Value,
     /// User-message idempotency key.
     pub client_message_id: Option<String>,
     /// Stable error code.
@@ -582,6 +589,10 @@ pub struct ToolCallRecord {
     pub completed_at: Option<DateTime<Utc>>,
     /// Creation instant.
     pub created_at: DateTime<Utc>,
+    /// Tool-call kind (`workspace`, `surface_render`, `surface_describe`, `surface_remove`).
+    pub kind: String,
+    /// Surface id for surface tool calls.
+    pub surface_id: Option<Uuid>,
 }
 
 /// A UI action row.
@@ -719,6 +730,224 @@ pub struct LeaseRecord {
     pub heartbeat_at: DateTime<Utc>,
     /// Expiry instant.
     pub expires_at: DateTime<Utc>,
+}
+
+/// Lifecycle of a rendered surface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SurfaceStatus {
+    /// A future incremental render is in progress.
+    Streaming,
+    /// Fully rendered.
+    Complete,
+    /// Removed by the agent.
+    Withdrawn,
+    /// Render failed.
+    Failed,
+}
+
+impl SurfaceStatus {
+    /// Database text value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Streaming => "streaming",
+            Self::Complete => "complete",
+            Self::Withdrawn => "withdrawn",
+            Self::Failed => "failed",
+        }
+    }
+}
+
+/// How a surface action is applied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SurfaceActionMode {
+    /// Apply the action against the current revision.
+    Action,
+    /// Re-establish a historical surface from current data.
+    Continue,
+}
+
+impl SurfaceActionMode {
+    /// Database text value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Action => "action",
+            Self::Continue => "continue",
+        }
+    }
+}
+
+/// Status of a surface action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SurfaceActionStatus {
+    /// Accepted and enqueued.
+    Accepted,
+    /// Its turn completed.
+    Completed,
+    /// Rejected before a turn was created.
+    Rejected,
+    /// The surface revision changed.
+    Stale,
+    /// Persistence or enqueue failed.
+    Failed,
+}
+
+impl SurfaceActionStatus {
+    /// Database text value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Accepted => "accepted",
+            Self::Completed => "completed",
+            Self::Rejected => "rejected",
+            Self::Stale => "stale",
+            Self::Failed => "failed",
+        }
+    }
+}
+
+/// A message's semantic kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageKind {
+    /// Ordinary prose.
+    Text,
+    /// A user submission from a surface.
+    SurfaceAction,
+}
+
+impl MessageKind {
+    /// Database text value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::SurfaceAction => "surface_action",
+        }
+    }
+}
+
+/// A tool call's semantic kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolCallKind {
+    /// A governed workspace tool.
+    Workspace,
+    /// Render a surface.
+    SurfaceRender,
+    /// Describe a component.
+    SurfaceDescribe,
+    /// Remove a surface.
+    SurfaceRemove,
+}
+
+impl ToolCallKind {
+    /// Database text value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Workspace => "workspace",
+            Self::SurfaceRender => "surface_render",
+            Self::SurfaceDescribe => "surface_describe",
+            Self::SurfaceRemove => "surface_remove",
+        }
+    }
+}
+
+/// A rendered surface row.
+#[derive(Debug, Clone, FromRow, Serialize)]
+pub struct SurfaceRecord {
+    /// Surface id.
+    pub id: Uuid,
+    /// Conversation id.
+    pub conversation_id: Uuid,
+    /// Owning agent message.
+    pub message_id: Uuid,
+    /// Producing turn.
+    pub turn_id: Uuid,
+    /// Most recent updating turn.
+    pub updated_by_turn_id: Option<Uuid>,
+    /// Catalog version used for validation.
+    pub catalog_version: String,
+    /// Catalog fingerprint.
+    pub catalog_fingerprint: String,
+    /// Displayed title.
+    pub title: String,
+    /// Order within the message.
+    pub position: i32,
+    /// Model-provided anchor key.
+    pub provider_key: Option<String>,
+    /// Lifecycle status.
+    pub status: String,
+    /// Current revision number.
+    pub current_revision: i32,
+    /// Creation instant.
+    pub created_at: DateTime<Utc>,
+    /// Last update.
+    pub updated_at: DateTime<Utc>,
+    /// Removal instant.
+    pub withdrawn_at: Option<DateTime<Utc>>,
+}
+
+/// One immutable surface revision row.
+#[derive(Debug, Clone, FromRow, Serialize)]
+pub struct SurfaceRevisionRecord {
+    /// Revision id.
+    pub id: Uuid,
+    /// Surface id.
+    pub surface_id: Uuid,
+    /// Revision number.
+    pub revision: i32,
+    /// Validated flat component list.
+    pub components: Value,
+    /// Agent-authored data model.
+    pub data: Value,
+    /// Number of components.
+    pub component_count: i32,
+    /// Serialized data size.
+    pub data_bytes: i32,
+    /// Turn that created the revision.
+    pub created_by_turn_id: Option<Uuid>,
+    /// Creation instant.
+    pub created_at: DateTime<Utc>,
+}
+
+/// One user action submitted from a surface.
+#[derive(Debug, Clone, FromRow, Serialize)]
+pub struct SurfaceActionRecord {
+    /// Action id.
+    pub id: Uuid,
+    /// Surface id.
+    pub surface_id: Uuid,
+    /// Revision the user saw.
+    pub surface_revision: i32,
+    /// Conversation id.
+    pub conversation_id: Uuid,
+    /// User message created for the action.
+    pub message_id: Uuid,
+    /// Turn created for the action.
+    pub turn_id: Option<Uuid>,
+    /// Originating component.
+    pub component_id: String,
+    /// Declared action name.
+    pub action_name: String,
+    /// Action or continue.
+    pub mode: String,
+    /// Validated, redacted values.
+    pub values: Value,
+    /// Redacted summary.
+    pub values_summary: String,
+    /// Action status.
+    pub status: String,
+    /// Failure code.
+    pub error_code: Option<String>,
+    /// User-safe failure.
+    pub error_message: Option<String>,
+    /// Idempotency key.
+    pub client_action_id: String,
+    /// Creation instant.
+    pub created_at: DateTime<Utc>,
+    /// Completion instant.
+    pub completed_at: Option<DateTime<Utc>>,
 }
 
 #[cfg(test)]

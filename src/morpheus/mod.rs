@@ -16,6 +16,10 @@ pub mod model;
 pub mod persistence;
 /// Conversation/message retention pruning.
 pub mod retention;
+/// Owner-scoped surface SQL.
+pub mod surface_persistence;
+/// Surface catalog and validation.
+pub mod surfaces;
 /// Deterministic conversation titles.
 pub mod title;
 /// Governed tool catalog.

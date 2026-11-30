@@ -130,6 +130,8 @@ mod tests {
             role: role.to_string(),
             status: status.to_string(),
             content: content.to_string(),
+            kind: "text".to_string(),
+            metadata: serde_json::json!({}),
             client_message_id: None,
             error_code: None,
             error_message: None,

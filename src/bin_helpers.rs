@@ -65,6 +65,9 @@ pub const TABLES: &[&str] = &[
     "exchange_calendar_weekdays",
     "exchange_calendars",
     // Morpheus chat (spec 032). Children first.
+    "morpheus_surface_actions",
+    "morpheus_surface_revisions",
+    "morpheus_surfaces",
     "morpheus_observations",
     "morpheus_approval_requests",
     "morpheus_ui_actions",

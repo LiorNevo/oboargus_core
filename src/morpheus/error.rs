@@ -39,6 +39,22 @@ pub enum ErrorCode {
     ToolTimeout,
     /// A UI action target was stale.
     ActionRejected,
+    /// A surface payload failed validation.
+    InvalidSurface,
+    /// A surface payload contained an invalid action.
+    InvalidAction,
+    /// A surface payload exceeded a size or count limit.
+    SurfaceTooLarge,
+    /// A surface contained unsafe or executable content.
+    SurfaceUnsafe,
+    /// The surface revision is stale.
+    StaleSurface,
+    /// A historical surface needs an explicit continue.
+    ContinueRequired,
+    /// The surface is withdrawn or unavailable.
+    SurfaceUnavailable,
+    /// The client action id was reused with different input.
+    IdempotencyConflict,
     /// The approval expired.
     ApprovalExpired,
     /// The user denied the action.
@@ -79,6 +95,14 @@ impl ErrorCode {
             Self::ToolFailed => "tool_failed",
             Self::ToolTimeout => "tool_timeout",
             Self::ActionRejected => "action_rejected",
+            Self::InvalidSurface => "invalid_surface",
+            Self::InvalidAction => "invalid_action",
+            Self::SurfaceTooLarge => "too_large",
+            Self::SurfaceUnsafe => "unsafe_content",
+            Self::StaleSurface => "stale_surface",
+            Self::ContinueRequired => "continue_required",
+            Self::SurfaceUnavailable => "surface_unavailable",
+            Self::IdempotencyConflict => "idempotency_conflict",
             Self::ApprovalExpired => "approval_expired",
             Self::ApprovalDenied => "approval_denied",
             Self::CaptureDenied => "capture_denied",
@@ -113,6 +137,14 @@ impl ErrorCode {
             Self::ToolFailed => "The action failed.",
             Self::ToolTimeout => "The action took too long.",
             Self::ActionRejected => "The screen changed; Morpheus needs to look again.",
+            Self::InvalidSurface => "That part of the answer could not be displayed.",
+            Self::InvalidAction => "That action was not valid.",
+            Self::SurfaceTooLarge => "That part of the answer is too large to display.",
+            Self::SurfaceUnsafe => "That part of the answer could not be displayed safely.",
+            Self::StaleSurface => "This surface changed. Review it and try again.",
+            Self::ContinueRequired => "Continue from this surface to use current data.",
+            Self::SurfaceUnavailable => "This surface is no longer available.",
+            Self::IdempotencyConflict => "That action was already submitted with different values.",
             Self::ApprovalExpired => "The action was not approved in time.",
             Self::ApprovalDenied => "You denied the action.",
             Self::CaptureDenied => "Screen access was not granted.",
@@ -161,6 +193,14 @@ pub enum MorpheusError {
         /// Server-side detail.
         detail: String,
     },
+    /// Surface validation or persistence failure.
+    #[error("surface error ({code:?}): {detail}")]
+    Surface {
+        /// Classified surface failure.
+        code: ErrorCode,
+        /// Server-side detail.
+        detail: String,
+    },
     /// Approval failure.
     #[error("approval error: {0}")]
     Approval(String),
@@ -177,7 +217,9 @@ impl MorpheusError {
             Self::NotFound(_) => ErrorCode::NotFound,
             Self::Conflict(_) => ErrorCode::Conflict,
             Self::Forbidden(_) => ErrorCode::Validation,
-            Self::Provider { code, .. } | Self::Tool { code, .. } => *code,
+            Self::Provider { code, .. } | Self::Tool { code, .. } | Self::Surface { code, .. } => {
+                *code
+            }
             Self::Approval(_) => ErrorCode::ApprovalExpired,
             Self::Infrastructure(_) => ErrorCode::Infrastructure,
         }
@@ -210,6 +252,14 @@ impl MorpheusError {
     /// Builds a tool failure.
     pub fn tool(code: ErrorCode, detail: impl Into<String>) -> Self {
         Self::Tool {
+            code,
+            detail: detail.into(),
+        }
+    }
+
+    /// Builds a surface failure.
+    pub fn surface(code: ErrorCode, detail: impl Into<String>) -> Self {
+        Self::Surface {
             code,
             detail: detail.into(),
         }

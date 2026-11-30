@@ -198,7 +198,7 @@ pub async fn list_messages(
     limit: i64,
 ) -> Result<(Vec<MessageRecord>, bool), MorpheusError> {
     let mut items = sqlx::query_as::<_, MessageRecord>(
-        "SELECT id, conversation_id, seq, role, status, content, client_message_id, \
+        "SELECT id, conversation_id, seq, role, status, content, kind, metadata, client_message_id, \
                 error_code, error_message, context_trimmed, created_at, updated_at, completed_at \
          FROM morpheus_messages WHERE conversation_id = $1 \
          ORDER BY seq DESC LIMIT $2",
@@ -224,7 +224,7 @@ pub async fn list_messages_before(
     limit: i64,
 ) -> Result<(Vec<MessageRecord>, bool), MorpheusError> {
     let mut items = sqlx::query_as::<_, MessageRecord>(
-        "SELECT id, conversation_id, seq, role, status, content, client_message_id, \
+        "SELECT id, conversation_id, seq, role, status, content, kind, metadata, client_message_id, \
                 error_code, error_message, context_trimmed, created_at, updated_at, completed_at \
          FROM morpheus_messages WHERE conversation_id = $1 AND seq < $2 \
          ORDER BY seq DESC LIMIT $3",
@@ -250,7 +250,7 @@ pub async fn get_message(
     message_id: Uuid,
 ) -> Result<MessageRecord, MorpheusError> {
     sqlx::query_as::<_, MessageRecord>(
-        "SELECT id, conversation_id, seq, role, status, content, client_message_id, \
+        "SELECT id, conversation_id, seq, role, status, content, kind, metadata, client_message_id, \
                 error_code, error_message, context_trimmed, created_at, updated_at, completed_at \
          FROM morpheus_messages WHERE id = $1 AND conversation_id = $2",
     )
@@ -344,7 +344,7 @@ pub async fn create_turn(
     .ok_or_else(|| not_found("conversation"))?;
 
     if let Some(user) = sqlx::query_as::<_, MessageRecord>(
-        "SELECT id, conversation_id, seq, role, status, content, client_message_id, \
+        "SELECT id, conversation_id, seq, role, status, content, kind, metadata, client_message_id, \
                 error_code, error_message, context_trimmed, created_at, updated_at, completed_at \
          FROM morpheus_messages \
          WHERE conversation_id = $1 AND client_message_id = $2 AND role = 'user'",
@@ -367,7 +367,7 @@ pub async fn create_turn(
         .await
         .map_err(db)?;
         let agent = sqlx::query_as::<_, MessageRecord>(
-            "SELECT id, conversation_id, seq, role, status, content, client_message_id, \
+            "SELECT id, conversation_id, seq, role, status, content, kind, metadata, client_message_id, \
                     error_code, error_message, context_trimmed, created_at, updated_at, completed_at \
              FROM morpheus_messages WHERE id = $1",
         )
@@ -391,7 +391,7 @@ pub async fn create_turn(
         "INSERT INTO morpheus_messages \
             (conversation_id, seq, role, status, content, client_message_id, completed_at) \
          VALUES ($1, $2, 'user', 'complete', $3, $4, NOW()) \
-         RETURNING id, conversation_id, seq, role, status, content, client_message_id, \
+         RETURNING id, conversation_id, seq, role, status, content, kind, metadata, client_message_id, \
                    error_code, error_message, context_trimmed, created_at, updated_at, completed_at",
     )
     .bind(conversation_id)
@@ -406,7 +406,7 @@ pub async fn create_turn(
         "INSERT INTO morpheus_messages \
             (conversation_id, seq, role, status, content) \
          VALUES ($1, $2, 'agent', 'queued', '') \
-         RETURNING id, conversation_id, seq, role, status, content, client_message_id, \
+         RETURNING id, conversation_id, seq, role, status, content, kind, metadata, client_message_id, \
                    error_code, error_message, context_trimmed, created_at, updated_at, completed_at",
     )
     .bind(conversation_id)
@@ -706,7 +706,7 @@ pub async fn insert_tool_call(
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
          RETURNING id, turn_id, provider_call_id, tool_id, tool_version, arguments, \
                    arguments_summary, risk, status, result_summary, result_truncated, error_code, \
-                   error_message, approval_id, started_at, completed_at, created_at",
+                   error_message, approval_id, started_at, completed_at, created_at, kind, surface_id",
     )
     .bind(turn_id)
     .bind(provider_call_id)
@@ -729,7 +729,7 @@ pub async fn list_tool_calls(
     sqlx::query_as::<_, ToolCallRecord>(
         "SELECT id, turn_id, provider_call_id, tool_id, tool_version, arguments, \
                 arguments_summary, risk, status, result_summary, result_truncated, error_code, \
-                error_message, approval_id, started_at, completed_at, created_at \
+                error_message, approval_id, started_at, completed_at, created_at, kind, surface_id \
          FROM morpheus_tool_calls WHERE turn_id = $1 ORDER BY created_at, id",
     )
     .bind(turn_id)
@@ -810,7 +810,7 @@ pub async fn get_turn_agent_message(
     turn_id: Uuid,
 ) -> Result<MessageRecord, MorpheusError> {
     sqlx::query_as::<_, MessageRecord>(
-        "SELECT m.id, m.conversation_id, m.seq, m.role, m.status, m.content, \
+        "SELECT m.id, m.conversation_id, m.seq, m.role, m.status, m.content, m.kind, m.metadata, \
                 m.client_message_id, m.error_code, m.error_message, m.context_trimmed, \
                 m.created_at, m.updated_at, m.completed_at \
          FROM morpheus_messages m JOIN morpheus_turns t ON t.agent_message_id = m.id \
@@ -829,7 +829,7 @@ pub async fn get_turn_user_message(
     turn_id: Uuid,
 ) -> Result<MessageRecord, MorpheusError> {
     sqlx::query_as::<_, MessageRecord>(
-        "SELECT m.id, m.conversation_id, m.seq, m.role, m.status, m.content, \
+        "SELECT m.id, m.conversation_id, m.seq, m.role, m.status, m.content, m.kind, m.metadata, \
                 m.client_message_id, m.error_code, m.error_message, m.context_trimmed, \
                 m.created_at, m.updated_at, m.completed_at \
          FROM morpheus_messages m JOIN morpheus_turns t ON t.user_message_id = m.id \
@@ -887,7 +887,7 @@ pub async fn get_tool_call(
     sqlx::query_as::<_, ToolCallRecord>(
         "SELECT id, turn_id, provider_call_id, tool_id, tool_version, arguments, \
                 arguments_summary, risk, status, result_summary, result_truncated, error_code, \
-                error_message, approval_id, started_at, completed_at, created_at \
+                error_message, approval_id, started_at, completed_at, created_at, kind, surface_id \
          FROM morpheus_tool_calls WHERE id = $1 AND turn_id = $2",
     )
     .bind(tool_call_id)
@@ -1303,7 +1303,7 @@ pub async fn retry_turn(
     let agent = sqlx::query_as::<_, MessageRecord>(
         "INSERT INTO morpheus_messages (conversation_id, seq, role, status, content) \
          VALUES ($1, $2, 'agent', 'queued', '') \
-         RETURNING id, conversation_id, seq, role, status, content, client_message_id, \
+         RETURNING id, conversation_id, seq, role, status, content, kind, metadata, client_message_id, \
                    error_code, error_message, context_trimmed, created_at, updated_at, completed_at",
     )
     .bind(turn.conversation_id)

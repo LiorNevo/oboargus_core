@@ -1,0 +1,1915 @@
+{
+  "version": "1.0.0",
+  "fingerprint": "sha256:750b97d7b74373a10958a110cf3a79ae7671d95ae88531b22bae0deef41a2591",
+  "components": {
+    "Action": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [
+        "*"
+      ],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "action",
+      "children": "none",
+      "default_excluded": false,
+      "description": "An action item or button.",
+      "display_name": "Action",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "onAction"
+      ],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "none",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "Action",
+      "version": 1
+    },
+    "ActionPanel": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [
+        "*"
+      ],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "layout",
+      "children": "many",
+      "default_excluded": false,
+      "description": "A row of left/right actions with child content.",
+      "display_name": "ActionPanel",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "left",
+        "right",
+        "children"
+      ],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "ActionPanel",
+      "version": 1
+    },
+    "ApprovalCard": {
+      "accessibility_notes": "Never rendered inside a surface.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": false,
+      "category": "reserved",
+      "children": "none",
+      "default_excluded": true,
+      "description": "Reserved Morpheus system UI.",
+      "display_name": "ApprovalCard",
+      "example": {},
+      "exclusion_reason": "approval_impersonation",
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {}
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "ApprovalCard",
+      "version": 1
+    },
+    "ApprovalPrompt": {
+      "accessibility_notes": "Never rendered inside a surface.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": false,
+      "category": "reserved",
+      "children": "none",
+      "default_excluded": true,
+      "description": "Reserved Morpheus system UI.",
+      "display_name": "ApprovalPrompt",
+      "example": {},
+      "exclusion_reason": "chat_recursion",
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {}
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "ApprovalPrompt",
+      "version": 1
+    },
+    "Badge": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "feedback",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A compact status label.",
+      "display_name": "Badge",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "Badge",
+      "version": 1
+    },
+    "Button": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [
+        "*"
+      ],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "action",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A button that sends an agent action.",
+      "display_name": "Button",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "onClick"
+      ],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "none",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "Button",
+      "version": 1
+    },
+    "Checkbox": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "input",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A labelled checkbox.",
+      "display_name": "Checkbox",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "onChange"
+      ],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "none",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "Checkbox",
+      "version": 1
+    },
+    "CodeBlock": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "data",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A monospaced, copyable code block.",
+      "display_name": "CodeBlock",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "CodeBlock",
+      "version": 1
+    },
+    "CodeEditor": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [
+        "ask"
+      ],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "editor",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A full code editor with host-supplied file access.",
+      "display_name": "CodeEditor",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "onChange",
+        "onRuleChange"
+      ],
+      "native_actions": [],
+      "optional_adapters": [
+        "codeFile"
+      ],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "heavy",
+      "side_effect": "user_write",
+      "type": "CodeEditor",
+      "version": 1
+    },
+    "CodeInput": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [
+        "ask"
+      ],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "editor",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A compact code input.",
+      "display_name": "CodeInput",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "onChange"
+      ],
+      "native_actions": [],
+      "optional_adapters": [
+        "codeFile"
+      ],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "medium",
+      "side_effect": "user_write",
+      "type": "CodeInput",
+      "version": 1
+    },
+    "ContextMenu": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "overlay",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A contained context menu.",
+      "display_name": "ContextMenu",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "container",
+        "onClose"
+      ],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "overlay",
+      "type": "ContextMenu",
+      "version": 1
+    },
+    "ConversationList": {
+      "accessibility_notes": "Never rendered inside a surface.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": false,
+      "category": "reserved",
+      "children": "none",
+      "default_excluded": true,
+      "description": "Reserved Morpheus system UI.",
+      "display_name": "ConversationList",
+      "example": {},
+      "exclusion_reason": "chat_recursion",
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {}
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "ConversationList",
+      "version": 1
+    },
+    "ConversationView": {
+      "accessibility_notes": "Never rendered inside a surface.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": false,
+      "category": "reserved",
+      "children": "none",
+      "default_excluded": true,
+      "description": "Reserved Morpheus system UI.",
+      "display_name": "ConversationView",
+      "example": {},
+      "exclusion_reason": "chat_recursion",
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {}
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "ConversationView",
+      "version": 1
+    },
+    "Dashboard": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [
+        "ask"
+      ],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "data",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A dashboard and chart surface using host data adapters.",
+      "display_name": "Dashboard",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "dataAdapter",
+        "store",
+        "widgetDefinitions",
+        "now",
+        "toolbarStatus"
+      ],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [
+        "dashboardData"
+      ],
+      "resource": "heavy",
+      "side_effect": "user_write",
+      "type": "Dashboard",
+      "version": 1
+    },
+    "DatePicker": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "input",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A date picker.",
+      "display_name": "DatePicker",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "onChange"
+      ],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "none",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "DatePicker",
+      "version": 1
+    },
+    "FlowEditor": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [
+        "ask"
+      ],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "editor",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A flow editor with host-supplied persistence.",
+      "display_name": "FlowEditor",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "nodeTypes",
+        "onChange",
+        "onSelectionChange",
+        "onWorkspaceTabChange",
+        "onAddWorkspaceTab",
+        "onRunNode",
+        "runningNodeId",
+        "debugRevealKey"
+      ],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [
+        "flowPersistence"
+      ],
+      "resource": "heavy",
+      "side_effect": "user_write",
+      "type": "FlowEditor",
+      "version": 1
+    },
+    "Icon": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "layout",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A theme icon.",
+      "display_name": "Icon",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "Icon",
+      "version": 1
+    },
+    "Input": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "input",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A labelled text input.",
+      "display_name": "Input",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "onChange"
+      ],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "none",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "Input",
+      "version": 1
+    },
+    "InputDataView": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [
+        "submit"
+      ],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "editor",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A JSON input data editor with host persistence.",
+      "display_name": "InputDataView",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "onChange"
+      ],
+      "native_actions": [],
+      "optional_adapters": [
+        "inputData"
+      ],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "medium",
+      "side_effect": "user_write",
+      "type": "InputDataView",
+      "version": 1
+    },
+    "InstrumentSearch": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [
+        "select"
+      ],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "input",
+      "children": "none",
+      "default_excluded": false,
+      "description": "Instrument search using the host search service.",
+      "display_name": "InstrumentSearch",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "search",
+        "onSelect",
+        "disabled"
+      ],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "none",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [
+        "instrumentSearch"
+      ],
+      "resource": "medium",
+      "side_effect": "read",
+      "type": "InstrumentSearch",
+      "version": 1
+    },
+    "Loading": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "feedback",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A loading indicator.",
+      "display_name": "Loading",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "Loading",
+      "version": 1
+    },
+    "Markdown": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "data",
+      "children": "none",
+      "default_excluded": false,
+      "description": "Sanitized Markdown content.",
+      "display_name": "Markdown",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "Markdown",
+      "version": 1
+    },
+    "MessageComposer": {
+      "accessibility_notes": "Never rendered inside a surface.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": false,
+      "category": "reserved",
+      "children": "none",
+      "default_excluded": true,
+      "description": "Reserved Morpheus system UI.",
+      "display_name": "MessageComposer",
+      "example": {},
+      "exclusion_reason": "chat_recursion",
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {}
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "MessageComposer",
+      "version": 1
+    },
+    "MessageItem": {
+      "accessibility_notes": "Never rendered inside a surface.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": false,
+      "category": "reserved",
+      "children": "none",
+      "default_excluded": true,
+      "description": "Reserved Morpheus system UI.",
+      "display_name": "MessageItem",
+      "example": {},
+      "exclusion_reason": "chat_recursion",
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {}
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "MessageItem",
+      "version": 1
+    },
+    "MessageList": {
+      "accessibility_notes": "Never rendered inside a surface.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": false,
+      "category": "reserved",
+      "children": "none",
+      "default_excluded": true,
+      "description": "Reserved Morpheus system UI.",
+      "display_name": "MessageList",
+      "example": {},
+      "exclusion_reason": "chat_recursion",
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {}
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "MessageList",
+      "version": 1
+    },
+    "Modal": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "overlay",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A contained modal dialog.",
+      "display_name": "Modal",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "container",
+        "onClose"
+      ],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "medium",
+      "side_effect": "overlay",
+      "type": "Modal",
+      "version": 1
+    },
+    "MorpheusAvatar": {
+      "accessibility_notes": "Never rendered inside a surface.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": false,
+      "category": "reserved",
+      "children": "none",
+      "default_excluded": true,
+      "description": "Reserved Morpheus system UI.",
+      "display_name": "MorpheusAvatar",
+      "example": {},
+      "exclusion_reason": "chat_recursion",
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {}
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "MorpheusAvatar",
+      "version": 1
+    },
+    "MorpheusChat": {
+      "accessibility_notes": "Never rendered inside a surface.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": false,
+      "category": "reserved",
+      "children": "none",
+      "default_excluded": true,
+      "description": "Reserved Morpheus system UI.",
+      "display_name": "MorpheusChat",
+      "example": {},
+      "exclusion_reason": "chat_recursion",
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {}
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "MorpheusChat",
+      "version": 1
+    },
+    "MorpheusLauncher": {
+      "accessibility_notes": "Never rendered inside a surface.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": false,
+      "category": "reserved",
+      "children": "none",
+      "default_excluded": true,
+      "description": "Reserved Morpheus system UI.",
+      "display_name": "MorpheusLauncher",
+      "example": {},
+      "exclusion_reason": "chat_recursion",
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {}
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "MorpheusLauncher",
+      "version": 1
+    },
+    "MorpheusPanel": {
+      "accessibility_notes": "Never rendered inside a surface.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": false,
+      "category": "reserved",
+      "children": "none",
+      "default_excluded": true,
+      "description": "Reserved Morpheus system UI.",
+      "display_name": "MorpheusPanel",
+      "example": {},
+      "exclusion_reason": "chat_recursion",
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {}
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "MorpheusPanel",
+      "version": 1
+    },
+    "MultiSelect": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "input",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A controlled single or multi select.",
+      "display_name": "MultiSelect",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "onChange"
+      ],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "none",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "MultiSelect",
+      "version": 1
+    },
+    "Popover": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "overlay",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A contained popover.",
+      "display_name": "Popover",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "container",
+        "onClose"
+      ],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "overlay",
+      "type": "Popover",
+      "version": 1
+    },
+    "ResizeHandle": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "layout",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A split-panel resize handle.",
+      "display_name": "ResizeHandle",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "onResize"
+      ],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "layout",
+      "type": "ResizeHandle",
+      "version": 1
+    },
+    "RuleSelector": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [
+        "select"
+      ],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "input",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A rule selector.",
+      "display_name": "RuleSelector",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "onSelect"
+      ],
+      "native_actions": [],
+      "optional_adapters": [
+        "rulesPersistence"
+      ],
+      "read_only": {
+        "guard": "none",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "RuleSelector",
+      "version": 1
+    },
+    "RulesView": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [
+        "submit"
+      ],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "editor",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A rule document view/editor.",
+      "display_name": "RulesView",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "onChange",
+        "onSave"
+      ],
+      "native_actions": [],
+      "optional_adapters": [
+        "rulesPersistence"
+      ],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "medium",
+      "side_effect": "user_write",
+      "type": "RulesView",
+      "version": 1
+    },
+    "SchemaForm": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [
+        "submit"
+      ],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "input",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A schema-driven form.",
+      "display_name": "SchemaForm",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "onChange",
+        "onSubmit"
+      ],
+      "native_actions": [],
+      "optional_adapters": [
+        "schemaSubmit"
+      ],
+      "read_only": {
+        "guard": "none",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "medium",
+      "side_effect": "user_write",
+      "type": "SchemaForm",
+      "version": 1
+    },
+    "Skeleton": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "feedback",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A loading skeleton.",
+      "display_name": "Skeleton",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "Skeleton",
+      "version": 1
+    },
+    "SplitPanel": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "layout",
+      "children": "many",
+      "default_excluded": false,
+      "description": "A two-pane layout.",
+      "display_name": "SplitPanel",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "onResize"
+      ],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "layout",
+      "type": "SplitPanel",
+      "version": 1
+    },
+    "SurfaceCard": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "layout",
+      "children": "many",
+      "default_excluded": false,
+      "description": "A titled surface container.",
+      "display_name": "Card",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "SurfaceCard",
+      "version": 1
+    },
+    "SurfaceDivider": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "layout",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A separator.",
+      "display_name": "Divider",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "SurfaceDivider",
+      "version": 1
+    },
+    "SurfaceGrid": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "layout",
+      "children": "many",
+      "default_excluded": false,
+      "description": "A responsive grid.",
+      "display_name": "Grid",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "SurfaceGrid",
+      "version": 1
+    },
+    "SurfaceLink": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "action",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A safe link.",
+      "display_name": "Link",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "none",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "SurfaceLink",
+      "version": 1
+    },
+    "SurfaceMetric": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "data",
+      "children": "none",
+      "default_excluded": false,
+      "description": "Label/value metrics and key-value pairs.",
+      "display_name": "Metric",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "SurfaceMetric",
+      "version": 1
+    },
+    "SurfaceNotice": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "feedback",
+      "children": "none",
+      "default_excluded": false,
+      "description": "An inline notice.",
+      "display_name": "Notice",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "SurfaceNotice",
+      "version": 1
+    },
+    "SurfaceProgress": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "feedback",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A progress indicator.",
+      "display_name": "Progress",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "SurfaceProgress",
+      "version": 1
+    },
+    "SurfaceRadioGroup": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "input",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A radio group.",
+      "display_name": "RadioGroup",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "onChange"
+      ],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "none",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "SurfaceRadioGroup",
+      "version": 1
+    },
+    "SurfaceSection": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "layout",
+      "children": "many",
+      "default_excluded": false,
+      "description": "A headed section.",
+      "display_name": "Section",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "SurfaceSection",
+      "version": 1
+    },
+    "SurfaceSlider": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "input",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A slider.",
+      "display_name": "Slider",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "onChange"
+      ],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "none",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "SurfaceSlider",
+      "version": 1
+    },
+    "SurfaceStack": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "layout",
+      "children": "many",
+      "default_excluded": false,
+      "description": "A row or column stack.",
+      "display_name": "Stack",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "SurfaceStack",
+      "version": 1
+    },
+    "SurfaceText": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "layout",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A heading, paragraph, or caption.",
+      "display_name": "Text",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "SurfaceText",
+      "version": 1
+    },
+    "TabPanel": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "layout",
+      "children": "many",
+      "default_excluded": false,
+      "description": "A tabbed layout.",
+      "display_name": "TabPanel",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "onSelect",
+        "onCloseTab"
+      ],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "layout",
+      "type": "TabPanel",
+      "version": 1
+    },
+    "Table": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [
+        "row_action"
+      ],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "data",
+      "children": "none",
+      "default_excluded": false,
+      "description": "Tabular data with sorting, filtering, and pagination.",
+      "display_name": "Table",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "store",
+        "onRowSelectionChange",
+        "onStateChange",
+        "onError",
+        "onSchemaChange"
+      ],
+      "native_actions": [],
+      "optional_adapters": [
+        "tableData"
+      ],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "medium",
+      "side_effect": "read",
+      "type": "Table",
+      "version": 1
+    },
+    "TextArea": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "input",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A labelled multiline input.",
+      "display_name": "TextArea",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "onChange"
+      ],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "none",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "TextArea",
+      "version": 1
+    },
+    "Toast": {
+      "accessibility_notes": "Preserve the component's documented semantics.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": true,
+      "category": "overlay",
+      "children": "none",
+      "default_excluded": false,
+      "description": "A contained toast notice.",
+      "display_name": "Toast",
+      "example": {},
+      "exclusion_reason": null,
+      "host_props": [
+        "container",
+        "onClose"
+      ],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {
+          "disabled": true,
+          "readOnly": true
+        }
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "overlay",
+      "type": "Toast",
+      "version": 1
+    },
+    "ToolScope": {
+      "accessibility_notes": "Never rendered inside a surface.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": false,
+      "category": "reserved",
+      "children": "none",
+      "default_excluded": true,
+      "description": "Reserved Morpheus system UI.",
+      "display_name": "ToolScope",
+      "example": {},
+      "exclusion_reason": "chat_recursion",
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {}
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "ToolScope",
+      "version": 1
+    },
+    "TurnTimeline": {
+      "accessibility_notes": "Never rendered inside a surface.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": false,
+      "category": "reserved",
+      "children": "none",
+      "default_excluded": true,
+      "description": "Reserved Morpheus system UI.",
+      "display_name": "TurnTimeline",
+      "example": {},
+      "exclusion_reason": "chat_recursion",
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {}
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "TurnTimeline",
+      "version": 1
+    },
+    "VisionBridge": {
+      "accessibility_notes": "Never rendered inside a surface.",
+      "agent_actions": [],
+      "agent_props": {
+        "additionalProperties": true,
+        "properties": {},
+        "type": "object"
+      },
+      "bindings": false,
+      "category": "reserved",
+      "children": "none",
+      "default_excluded": true,
+      "description": "Reserved Morpheus system UI.",
+      "display_name": "VisionBridge",
+      "example": {},
+      "exclusion_reason": "chat_recursion",
+      "host_props": [],
+      "native_actions": [],
+      "optional_adapters": [],
+      "read_only": {
+        "guard": "block",
+        "props": {}
+      },
+      "required_adapters": [],
+      "resource": "light",
+      "side_effect": "read",
+      "type": "VisionBridge",
+      "version": 1
+    }
+  }
+}
