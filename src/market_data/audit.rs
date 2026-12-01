@@ -174,6 +174,26 @@ pub async fn start_refresh_run(
     Ok(row)
 }
 
+/// Closes a refresh-run row that failed before its counters were final.
+///
+/// Implements FR-032 of spec 017.
+pub async fn fail_refresh_run(
+    pool: &sqlx::PgPool,
+    run_id: Uuid,
+) -> Result<(), MarketDataProviderError> {
+    sqlx::query(
+        "UPDATE data_source_refresh_runs
+         SET ended_at = COALESCE(ended_at, NOW()),
+             duration_ms = COALESCE(duration_ms, (EXTRACT(EPOCH FROM (NOW() - started_at)) * 1000)::bigint)
+         WHERE id = $1",
+    )
+    .bind(run_id)
+    .execute(pool)
+    .await
+    .map_err(|e| MarketDataProviderError::Infrastructure(format!("fail_refresh_run: {e}")))?;
+    Ok(())
+}
+
 /// Updates an in-flight refresh-run row with the final counters.
 ///
 /// Implements FR-032 of spec 017.

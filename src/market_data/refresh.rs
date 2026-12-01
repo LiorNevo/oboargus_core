@@ -14,7 +14,9 @@ use uuid::Uuid;
 use crate::domain::asset_identifier::read as asset_identifier_read;
 use crate::domain::id::AssetId;
 use crate::domain::id::DomainId;
-use crate::market_data::audit::{DataSourceRefreshCounters, finish_refresh_run, start_refresh_run};
+use crate::market_data::audit::{
+    DataSourceRefreshCounters, fail_refresh_run, finish_refresh_run, start_refresh_run,
+};
 use crate::market_data::calendar::{session_state, stored_daily_dates};
 use crate::market_data::error::MarketDataProviderError;
 use crate::market_data::registry::DataSourceRegistry;
@@ -122,7 +124,13 @@ async fn run_refresh_inner(
 
     let assets_to_process: Vec<AssetId> = match config.assets.clone() {
         Some(list) => list,
-        None => scan_assets_with_supported_identifier(pool, registry).await?,
+        None => match scan_assets_with_supported_identifier(pool, registry).await {
+            Ok(assets) => assets,
+            Err(error) => {
+                let _ = fail_refresh_run(pool, run_row.id).await;
+                return Err(error);
+            }
+        },
     };
 
     let mut counters = DataSourceRefreshCounters::default();
@@ -148,20 +156,30 @@ async fn run_refresh_inner(
         };
 
         let now = Utc::now();
-        let (completed, current) = session_state(pool, asset_id, now).await.map_err(|error| {
-            MarketDataProviderError::Infrastructure(format!("session state: {error}"))
-        })?;
+        let (completed, current) = match session_state(pool, asset_id, now).await {
+            Ok(value) => value,
+            Err(error) => {
+                let _ = fail_refresh_run(pool, run_row.id).await;
+                return Err(MarketDataProviderError::Infrastructure(format!(
+                    "session state: {error}"
+                )));
+            }
+        };
         latest_session = completed;
         if let Some(completed) = completed {
             let today = now.date_naive();
             let from = today
                 .checked_sub_signed(Duration::days(366))
                 .unwrap_or(today);
-            let stored = stored_daily_dates(pool, asset_id.0, from, today)
-                .await
-                .map_err(|error| {
-                    MarketDataProviderError::Infrastructure(format!("stored dates: {error}"))
-                })?;
+            let stored = match stored_daily_dates(pool, asset_id.0, from, today).await {
+                Ok(value) => value,
+                Err(error) => {
+                    let _ = fail_refresh_run(pool, run_row.id).await;
+                    return Err(MarketDataProviderError::Infrastructure(format!(
+                        "stored dates: {error}"
+                    )));
+                }
+            };
             // The current session's daily bar is provisional and keeps changing
             // while the venue trades, so the chart refresh fetches it even when
             // today's earlier partial bar is already stored.

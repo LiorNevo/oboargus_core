@@ -5,7 +5,7 @@
 //! crate does not require a live database at build time.
 
 use chrono::{DateTime, Utc};
-use serde_json::Value;
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::automation::error::AutomationError;
@@ -570,6 +570,7 @@ pub async fn insert_run(
         inputs,
         idempotency_key,
         parent_run_id,
+        &json!({}),
     )
     .await
 }
@@ -589,6 +590,39 @@ pub async fn insert_run_for_owner(
     idempotency_key: Option<&str>,
     parent_run_id: Option<Uuid>,
 ) -> Result<RunRecord, AutomationError> {
+    insert_run_for_owner_with_secrets(
+        pool,
+        owner_id,
+        flow_id,
+        flow_version_id,
+        trigger_id,
+        trigger_kind,
+        trigger_node_id,
+        actor_id,
+        inputs,
+        &json!({}),
+        idempotency_key,
+        parent_run_id,
+    )
+    .await
+}
+
+/// Inserts a queued run with secret inputs kept out of the ordinary `inputs`.
+#[allow(clippy::too_many_arguments)]
+pub async fn insert_run_for_owner_with_secrets(
+    pool: &sqlx::PgPool,
+    owner_id: &str,
+    flow_id: Uuid,
+    flow_version_id: Uuid,
+    trigger_id: Option<Uuid>,
+    trigger_kind: &str,
+    trigger_node_id: Option<&str>,
+    actor_id: Option<&str>,
+    inputs: &Value,
+    secret_inputs: &Value,
+    idempotency_key: Option<&str>,
+    parent_run_id: Option<Uuid>,
+) -> Result<RunRecord, AutomationError> {
     insert_run_scoped(
         pool,
         Some(owner_id),
@@ -601,6 +635,7 @@ pub async fn insert_run_for_owner(
         inputs,
         idempotency_key,
         parent_run_id,
+        secret_inputs,
     )
     .await
 }
@@ -618,13 +653,14 @@ async fn insert_run_scoped(
     inputs: &Value,
     idempotency_key: Option<&str>,
     parent_run_id: Option<Uuid>,
+    secret_inputs: &Value,
 ) -> Result<RunRecord, AutomationError> {
     let run_id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO automation_runs \
          (id, owner_id, flow_id, flow_version_id, trigger_id, trigger_kind, trigger_node_id, \
-          actor_id, status, inputs, idempotency_key, parent_run_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'queued', $9, $10, $11)",
+          actor_id, status, inputs, secret_inputs, idempotency_key, parent_run_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'queued', $9, $10, $11, $12)",
     )
     .bind(run_id)
     .bind(owner_id)
@@ -635,6 +671,7 @@ async fn insert_run_scoped(
     .bind(trigger_node_id)
     .bind(actor_id)
     .bind(inputs)
+    .bind(secret_inputs)
     .bind(idempotency_key)
     .bind(parent_run_id)
     .execute(pool)
@@ -646,6 +683,20 @@ async fn insert_run_scoped(
         other => db_error(other),
     })?;
     get_run(pool, run_id).await
+}
+
+/// Reads the secret inputs used to execute a run.
+pub async fn get_run_secret_inputs(
+    pool: &sqlx::PgPool,
+    run_id: Uuid,
+) -> Result<Value, AutomationError> {
+    let value: Option<Value> =
+        sqlx::query_scalar("SELECT secret_inputs FROM automation_runs WHERE id = $1")
+            .bind(run_id)
+            .fetch_optional(pool)
+            .await
+            .map_err(db_error)?;
+    Ok(value.unwrap_or_else(|| json!({})))
 }
 
 /// Loads a run by id.

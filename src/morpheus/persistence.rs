@@ -1178,6 +1178,51 @@ pub async fn set_approve_all_turn(
     Ok(())
 }
 
+/// Expires overdue approvals for one turn and marks their tool calls expired.
+pub async fn expire_overdue_approvals_for_turn(
+    pool: &PgPool,
+    turn_id: Uuid,
+) -> Result<(), MorpheusError> {
+    sqlx::query(
+        "WITH expired AS (
+            UPDATE morpheus_approval_requests
+               SET status = 'expired', decided_at = NOW()
+             WHERE turn_id = $1 AND status = 'pending' AND expires_at <= NOW()
+             RETURNING action_id
+         )
+         UPDATE morpheus_tool_calls c
+            SET status = 'expired'
+           FROM expired e
+          WHERE c.id = e.action_id AND c.status = 'awaiting_approval'",
+    )
+    .bind(turn_id)
+    .execute(pool)
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
+/// Expires every overdue approval and returns the turns that lost one.
+pub async fn expire_overdue_approvals(pool: &PgPool) -> Result<Vec<Uuid>, MorpheusError> {
+    sqlx::query_scalar::<_, Uuid>(
+        "WITH expired AS (
+            UPDATE morpheus_approval_requests
+               SET status = 'expired', decided_at = NOW()
+             WHERE status = 'pending' AND expires_at <= NOW()
+             RETURNING turn_id, action_id
+         ), calls AS (
+            UPDATE morpheus_tool_calls c
+               SET status = 'expired'
+              FROM expired e
+             WHERE c.id = e.action_id AND c.status = 'awaiting_approval'
+         )
+         SELECT DISTINCT turn_id FROM expired",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(db)
+}
+
 /// Approves every pending approval in a turn with the given mode.
 pub async fn approve_pending_turn_approvals(
     pool: &PgPool,
@@ -1186,7 +1231,8 @@ pub async fn approve_pending_turn_approvals(
 ) -> Result<(), MorpheusError> {
     sqlx::query(
         "UPDATE morpheus_approval_requests SET status = 'approved', decision_mode = $2, \
-                decided_at = NOW() WHERE turn_id = $1 AND status = 'pending'",
+                decided_at = NOW() WHERE turn_id = $1 AND status = 'pending' \
+                AND expires_at > NOW()",
     )
     .bind(turn_id)
     .bind(mode)
@@ -1199,8 +1245,11 @@ pub async fn approve_pending_turn_approvals(
 /// Approves every pending tool call in a turn.
 pub async fn approve_pending_turn_tools(pool: &PgPool, turn_id: Uuid) -> Result<(), MorpheusError> {
     sqlx::query(
-        "UPDATE morpheus_tool_calls SET status = 'approved' \
-         WHERE turn_id = $1 AND status = 'awaiting_approval'",
+        "UPDATE morpheus_tool_calls c SET status = 'approved' \
+         WHERE c.turn_id = $1 AND c.status = 'awaiting_approval' \
+           AND (c.approval_id IS NULL OR EXISTS ( \
+               SELECT 1 FROM morpheus_approval_requests a \
+                WHERE a.id = c.approval_id AND a.status = 'approved'))",
     )
     .bind(turn_id)
     .execute(pool)

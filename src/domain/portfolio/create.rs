@@ -13,8 +13,9 @@ pub async fn create_portfolio(
     pool: &PgPool,
     input: NewPortfolio,
 ) -> Result<Portfolio, DomainError> {
+    let new_id = new_uuid();
     if let Some(parent_id) = input.parent_id {
-        let child_id = PortfolioId::from_uuid(new_uuid());
+        let child_id = PortfolioId::from_uuid(new_id);
         if dag::is_self_parent(child_id, parent_id) {
             return Err(DomainError::invariant(
                 "portfolio_dag_acyclicity",
@@ -24,7 +25,6 @@ pub async fn create_portfolio(
         dag::detect_cycle(pool, child_id, parent_id).await?;
     }
 
-    let new_id = new_uuid();
     sqlx::query(
         r#"
         INSERT INTO portfolios (id, name, purpose, created_by, parent_id)

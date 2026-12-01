@@ -13,7 +13,7 @@ use obolargus_core::common::tx_pool;
 use obolargus_core::domain::asset::create::create_asset_with_identifier;
 use obolargus_core::domain::asset::entity::NewAsset;
 use obolargus_core::domain::id::AssetId;
-use obolargus_core::market_data::calendar::{current_session_candidate, seed_bundled_calendars};
+use obolargus_core::market_data::calendar::{seed_bundled_calendars, session_state};
 use obolargus_core::market_data::error::MarketDataProviderError;
 use obolargus_core::market_data::history_load::{HistoryLoadConfig, run_asset_history_load};
 use obolargus_core::market_data::registry::DataSourceRegistry;
@@ -180,13 +180,19 @@ async fn the_current_session_loads_before_it_closes() {
     };
     let asset = seed(&pool).await;
     let now = Utc::now();
-    let Some(today) = current_session_candidate(&pool, asset, now)
+    let (completed, current) = session_state(&pool, asset, now)
         .await
-        .expect("current session")
-    else {
+        .expect("current session");
+    let Some(today) = current else {
         guard.cleanup().await;
         return;
     };
+    if completed == Some(today) {
+        // The venue has already closed for the day; this test exercises the
+        // in-progress branch only.
+        guard.cleanup().await;
+        return;
+    }
     let today_text = today.format("%Y-%m-%d").to_string();
     let provider = Arc::new(RangeProvider::new(&[&today_text]));
     let registry = RangeProvider::registry(Arc::clone(&provider));

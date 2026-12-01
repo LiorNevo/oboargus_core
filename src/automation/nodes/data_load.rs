@@ -11,7 +11,8 @@ use crate::automation::nodes::common::{
     configure_field, configure_title, descriptor, input_port, output_port,
 };
 use crate::automation::nodes::{NodeCategory, NodeContext, NodeOutput, WorkflowNode};
-use crate::market_data::load::{IdentifierLoadConfig, run_identifier_load};
+use crate::market_data::audit::LoadRunContext;
+use crate::market_data::load::{IdentifierLoadConfig, run_identifier_load_with_snapshot};
 use crate::market_data::types::TypedIdentifier;
 
 /// Data-load configuration.
@@ -93,9 +94,16 @@ impl WorkflowNode for DataLoadNode {
             .map_err(|error| NodeExecutionError::new("node.config_invalid", error.to_string()))?;
         let identifiers = parse_identifiers(&ctx.resolve(&config.identifiers)?)?;
         let date = parse_date(&ctx.resolve(&config.as_of_date)?)?;
-        let report = run_identifier_load(
+        let owner = ctx
+            .run
+            .actor_id
+            .clone()
+            .unwrap_or_else(|| "dev-user".to_string());
+        let snapshot = ctx.market_data.snapshot();
+        let context = LoadRunContext::market_data(Some(date)).with_owner(owner);
+        let report = run_identifier_load_with_snapshot(
             ctx.pool,
-            ctx.market_data,
+            &snapshot,
             IdentifierLoadConfig {
                 identifiers,
                 as_of_date: date,
@@ -105,6 +113,7 @@ impl WorkflowNode for DataLoadNode {
                 create_missing_assets: config.create_missing_assets,
                 default_currency: config.default_currency,
             },
+            &context,
         )
         .await
         .map_err(map_load_error)?;

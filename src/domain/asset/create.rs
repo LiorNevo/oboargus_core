@@ -41,12 +41,12 @@ pub(crate) async fn insert_asset(
 /// insertion.
 /// Implements FR-002 of spec 016-implement-domain-model.
 pub async fn create_asset(pool: &PgPool, input: NewAsset) -> Result<Asset, DomainError> {
+    let new_id = new_uuid();
     if let Some(backed_by) = input.backed_by_portfolio_id {
-        let new_id = AssetId::from_uuid(new_uuid());
-        no_self_investment::check_no_self_investment(pool, new_id, backed_by).await?;
+        no_self_investment::check_no_self_investment(pool, AssetId::from_uuid(new_id), backed_by)
+            .await?;
     }
 
-    let new_id = new_uuid();
     let mut conn = pool.acquire().await?;
     insert_asset(&mut conn, new_id, &input).await?;
     drop(conn);

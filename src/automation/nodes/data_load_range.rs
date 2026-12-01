@@ -12,9 +12,12 @@ use crate::automation::nodes::common::{
     configure_field, configure_title, descriptor, input_port, output_port,
 };
 use crate::automation::nodes::{NodeCategory, NodeContext, NodeOutput, WorkflowNode};
+use crate::market_data::audit::{GroupRegistration, insert_load_range_group};
 use crate::market_data::data_domain::DataDomain;
+use crate::market_data::history::finalize_group_from_dates;
 use crate::market_data::load_range::{
     IdentifierRangeLoadConfig, run_identifier_range_load_with_group_cancellable,
+    run_identifier_range_load_with_group_cancellable_owned,
 };
 use crate::market_data::types::TypedIdentifier;
 
@@ -100,25 +103,71 @@ impl WorkflowNode for DataLoadRangeNode {
         let identifiers = parse_identifiers(&ctx.resolve(&config.identifiers)?)?;
         let from = parse_date(&ctx.resolve(&config.from)?, "from")?;
         let to = parse_date(&ctx.resolve(&config.to)?, "to")?;
-        let report = run_identifier_range_load_with_group_cancellable(
-            ctx.pool,
-            ctx.market_data,
-            IdentifierRangeLoadConfig {
-                identifiers,
+        let concurrency = config.concurrency.clamp(1, 32);
+        let owner = ctx
+            .run
+            .actor_id
+            .clone()
+            .unwrap_or_else(|| "dev-user".to_string());
+        let load_config = IdentifierRangeLoadConfig {
+            identifiers,
+            from,
+            to,
+            preferred_source: config.preferred_source,
+            trigger: "automation".to_string(),
+            dry_run: config.dry_run,
+            concurrency,
+            create_missing_assets: config.create_missing_assets,
+            default_currency: config.default_currency,
+        };
+        let report = if config.dry_run || ctx.pool.is_none() {
+            run_identifier_range_load_with_group_cancellable(
+                ctx.pool,
+                ctx.market_data,
+                load_config,
+                Uuid::new_v4(),
+                DataDomain::MarketData,
+                None,
+            )
+            .await
+        } else {
+            let Some(pool) = ctx.pool else {
+                return Err(NodeExecutionError::new(
+                    "node.config_invalid",
+                    "a database pool is required for a range load",
+                ));
+            };
+            let dates_requested = i32::try_from((to - from).num_days() + 1).unwrap_or(i32::MAX);
+            let group_id = match insert_load_range_group(
+                pool,
+                &owner,
+                Uuid::new_v4(),
                 from,
                 to,
-                preferred_source: config.preferred_source,
-                trigger: "automation".to_string(),
-                dry_run: config.dry_run,
-                concurrency: config.concurrency.clamp(1, 32),
-                create_missing_assets: config.create_missing_assets,
-                default_currency: config.default_currency,
-            },
-            Uuid::new_v4(),
-            DataDomain::MarketData,
-            None,
-        )
-        .await
+                concurrency as i32,
+                dates_requested,
+            )
+            .await
+            .map_err(map_load_error)?
+            {
+                GroupRegistration::Inserted(group) => group.id,
+                GroupRegistration::Conflict(id) => id,
+            };
+            let result = run_identifier_range_load_with_group_cancellable_owned(
+                Some(pool),
+                ctx.market_data,
+                load_config,
+                group_id,
+                DataDomain::MarketData,
+                None,
+                &owner,
+            )
+            .await;
+            if let Err(error) = finalize_group_from_dates(pool, group_id).await {
+                tracing::warn!(%group_id, %error, "could not finalize automation range group");
+            }
+            result
+        }
         .map_err(map_load_error)?;
         let payload = json!({
             "report": report,

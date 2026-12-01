@@ -121,33 +121,34 @@ pub fn mask_url(url: &str) -> String {
     url.to_string()
 }
 
-/// Pick the test database URL from `TEST_DATABASE_URL` (preferred)
-/// or `DATABASE_URL` (fallback). Refuses to run if both resolve to
-/// the same value — that's a safety guard so a future bug cannot
-/// accidentally point the test suite at the production schema.
+/// Pick the test database URL from `TEST_DATABASE_URL`.
+///
+/// `DATABASE_URL` is never used as a fallback: an unattended cleanup must not
+/// be able to truncate the production database just because the test variable
+/// was forgotten. It is still read so a mistaken setup that points both
+/// variables at the same database is rejected.
 ///
 /// Errors:
-/// - `Validation(...)` if both URLs are set to the same value.
-/// - `Validation(...)` if neither URL is set.
+/// - `Validation(...)` if `TEST_DATABASE_URL` is unset or empty.
+/// - `Validation(...)` if it resolves to the same value as `DATABASE_URL`.
 pub fn resolve_test_url() -> Result<String, DomainError> {
-    let test_url = std::env::var("TEST_DATABASE_URL").ok();
+    let test_url = std::env::var("TEST_DATABASE_URL")
+        .ok()
+        .filter(|value| !value.trim().is_empty());
     let prod_url = std::env::var("DATABASE_URL").ok();
-    match (test_url, prod_url) {
-        (Some(t), Some(p)) if t == p => Err(DomainError::Validation(format!(
-            "TEST_DATABASE_URL and DATABASE_URL resolve to the same value ({t}); refusing to truncate. Set TEST_DATABASE_URL to a separate test database.",
-        ))),
-        (Some(t), _) => Ok(t),
-        (None, Some(p)) => {
-            eprintln!(
-                "warning: TEST_DATABASE_URL is not set; falling back to DATABASE_URL ({}).",
-                mask_url(&p)
-            );
-            Ok(p)
-        }
-        (None, None) => Err(DomainError::Validation(
-            "TEST_DATABASE_URL (or DATABASE_URL) must be set to run db_cleanup".to_string(),
-        )),
+    let Some(test_url) = test_url else {
+        return Err(DomainError::Validation(
+            "TEST_DATABASE_URL must be set to run db_cleanup; DATABASE_URL is never used as a fallback"
+                .to_string(),
+        ));
+    };
+    if prod_url.as_deref() == Some(test_url.as_str()) {
+        return Err(DomainError::Validation(format!(
+            "TEST_DATABASE_URL and DATABASE_URL resolve to the same value ({}); refusing to truncate. Set TEST_DATABASE_URL to a separate test database.",
+            mask_url(&test_url)
+        )));
     }
+    Ok(test_url)
 }
 
 /// Run `TRUNCATE TABLE … RESTART IDENTITY CASCADE` on every
@@ -405,9 +406,9 @@ mod tests {
     }
 
     #[test]
-    fn resolve_test_url_falls_back_to_prod_url() {
+    fn resolve_test_url_never_falls_back_to_prod_url() {
         let r = with_env(None, Some("prod"), resolve_test_url);
-        assert_eq!(r.unwrap(), "prod");
+        assert!(matches!(r, Err(DomainError::Validation(_))));
     }
 
     #[test]

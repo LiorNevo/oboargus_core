@@ -556,6 +556,23 @@ async fn every_persistence_operation_round_trips() {
         "approved"
     );
 
+    let expired_action = Uuid::new_v4();
+    let expired_approval =
+        persistence::create_approval(&pool, turn.id, "ui_action", expired_action, "hash3", 0)
+            .await
+            .expect("expired approval");
+    let expired_turns = persistence::expire_overdue_approvals(&pool)
+        .await
+        .expect("expire overdue");
+    assert!(expired_turns.contains(&turn.id));
+    assert_eq!(
+        persistence::get_approval(&pool, expired_approval.id)
+            .await
+            .expect("expired approval")
+            .status,
+        "expired"
+    );
+
     let pending_tool = persistence::insert_tool_call(
         &pool,
         turn.id,

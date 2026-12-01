@@ -1,12 +1,11 @@
 //! One-shot database cleanup utility.
 //!
-//! Truncates every high-level table in the **test** database. Gated
-//! by `TEST_DATABASE_URL` (with `DATABASE_URL` as a fallback for
-//! backward compatibility). Refuses to run if pointed at the
-//! production database (it will exit with an error if
-//! `TEST_DATABASE_URL` and `DATABASE_URL` resolve to the same target —
-//! this is a safety guard so a future bug cannot accidentally truncate
-//! the production schema).
+//! Truncates every high-level table in the **test** database. Requires
+//! `TEST_DATABASE_URL`; `DATABASE_URL` is never used as a fallback.
+//! Refuses to run if pointed at the production database (it will exit
+//! with an error if `TEST_DATABASE_URL` and `DATABASE_URL` resolve to
+//! the same target — this is a safety guard so a future bug cannot
+//! accidentally truncate the production schema).
 //!
 //! Usage:
 //!     TEST_DATABASE_URL=postgres://… cargo run -p obolargus-core --bin db_cleanup
