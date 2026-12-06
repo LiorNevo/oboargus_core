@@ -12,12 +12,14 @@ rust_decimal.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+hex.workspace = true
 sqlx = { version = "0.9.1", default-features = false, features = [
   "postgres",
   "runtime-tokio",
   "chrono",
   "rust_decimal",
   "uuid",
+  "json",
   "macros",
   "migrate",
 ] }
@@ -27,7 +29,7 @@ tokio = { version = "1.54.1", features = [
   "sync",
   "time",
 ] }
-uuid = { version = "1.29.3", features = ["v4", "serde"] }
+uuid = { version = "1.29.3", features = ["v4", "v5", "serde"] }
 thiserror = "2.0.21"
 async-trait = "0.1.92"
 futures = "0.3.34"
@@ -39,6 +41,10 @@ regex = "1.13.2"
 tokio-util = "0.7.20"
 cron = "0.17.0"
 chrono-tz = "0.10.4"
+age.workspace = true
+base64.workspace = true
+calamine.workspace = true
+pdf-extract.workspace = true
 
 [features]
 openapi = ["dep:utoipa"]
@@ -54,5 +60,6 @@ chrono.workspace = true
 rust_decimal.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+hex.workspace = true
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
 uuid = { version = "1.29.3", features = ["v4", "serde"] }

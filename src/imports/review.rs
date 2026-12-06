@@ -1,0 +1,176 @@
+//! Staged review decisions, mappings, and preview aggregation.
+
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::imports::error::{ImportError, ImportResult};
+use crate::imports::session::{
+    ImportDocument, ImportException, ImportFile, ImportRecord, ImportSession, get_session,
+    list_documents, list_exceptions, list_files, list_records,
+};
+
+/// Full staged preview.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ImportPreview {
+    pub session: ImportSession,
+    pub files: Vec<ImportFile>,
+    pub documents: Vec<ImportDocument>,
+    pub records: Vec<ImportRecord>,
+    pub exceptions: Vec<ImportException>,
+    pub record_counts: std::collections::BTreeMap<String, u64>,
+    pub can_commit: bool,
+}
+
+/// Load a complete preview.
+pub async fn preview(
+    pool: &PgPool,
+    owner_id: &str,
+    session_id: Uuid,
+) -> ImportResult<ImportPreview> {
+    let session = get_session(pool, owner_id, session_id).await?;
+    let files = list_files(pool, owner_id, session_id).await?;
+    let documents = list_documents(pool, session_id).await?;
+    let records = list_records(pool, session_id).await?;
+    let exceptions = list_exceptions(pool, session_id).await?;
+    let mut record_counts = std::collections::BTreeMap::new();
+    for record in &records {
+        *record_counts.entry(record.record_type.clone()).or_insert(0) += 1;
+    }
+    let blocking = exceptions
+        .iter()
+        .any(|exception| exception.status == "open" && exception.severity == "blocking");
+    Ok(ImportPreview {
+        can_commit: !blocking
+            && !records.is_empty()
+            && matches!(session.status.as_str(), "review" | "partial"),
+        session,
+        files,
+        documents,
+        records,
+        exceptions,
+        record_counts,
+    })
+}
+
+/// Set a record decision.
+pub async fn decide_record(
+    pool: &PgPool,
+    owner_id: &str,
+    session_id: Uuid,
+    record_id: Uuid,
+    decision: &str,
+    reason: &str,
+) -> ImportResult<()> {
+    let status = decision_status(decision)?;
+    if reason.trim().is_empty() {
+        return Err(ImportError::Validation("reason is required".to_string()));
+    }
+    let changed = sqlx::query(
+        r#"UPDATE import_records SET status = $3, reason = $4
+           WHERE id = $1 AND session_id = $2 AND owner_id = $5"#,
+    )
+    .bind(record_id)
+    .bind(session_id)
+    .bind(status)
+    .bind(reason)
+    .bind(owner_id)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    if changed == 0 {
+        return Err(ImportError::NotFound(format!("record {record_id}")));
+    }
+    Ok(())
+}
+
+/// Set a document decision.
+pub async fn decide_document(
+    pool: &PgPool,
+    owner_id: &str,
+    session_id: Uuid,
+    document_id: Uuid,
+    decision: &str,
+    reason: &str,
+) -> ImportResult<()> {
+    let status = decision_status(decision)?;
+    if reason.trim().is_empty() {
+        return Err(ImportError::Validation("reason is required".to_string()));
+    }
+    require_session_owner(pool, owner_id, session_id).await?;
+    let changed = sqlx::query(
+        "UPDATE import_documents SET status = $3, reason = $4
+         WHERE id = $1 AND session_id = $2",
+    )
+    .bind(document_id)
+    .bind(session_id)
+    .bind(status)
+    .bind(reason)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    if changed == 0 {
+        return Err(ImportError::NotFound(format!("document {document_id}")));
+    }
+    Ok(())
+}
+
+/// Save one mapping.
+pub async fn save_mapping(
+    pool: &PgPool,
+    owner_id: &str,
+    session_id: Uuid,
+    source_type: &str,
+    source_key: &str,
+    target_entity_type: &str,
+    target_entity_id: Uuid,
+) -> ImportResult<()> {
+    require_session_owner(pool, owner_id, session_id).await?;
+    sqlx::query(
+        r#"INSERT INTO import_mappings
+              (id, session_id, source_type, source_key, target_entity_type,
+               target_entity_id, confidence, confirmed_by, confirmed_at)
+           VALUES ($1, $2, $3, $4, $5, $6, 1, $7, NOW())
+           ON CONFLICT (session_id, source_type, source_key) DO UPDATE
+           SET target_entity_type = EXCLUDED.target_entity_type,
+               target_entity_id = EXCLUDED.target_entity_id,
+               confidence = 1, confirmed_by = EXCLUDED.confirmed_by,
+               confirmed_at = NOW()"#,
+    )
+    .bind(Uuid::new_v4())
+    .bind(session_id)
+    .bind(source_type)
+    .bind(source_key)
+    .bind(target_entity_type)
+    .bind(target_entity_id)
+    .bind(owner_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+async fn require_session_owner(
+    pool: &PgPool,
+    owner_id: &str,
+    session_id: Uuid,
+) -> ImportResult<()> {
+    let found: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM import_sessions WHERE id = $1 AND owner_id = $2")
+            .bind(session_id)
+            .bind(owner_id)
+            .fetch_optional(pool)
+            .await?;
+    found
+        .map(|_| ())
+        .ok_or_else(|| ImportError::NotFound(format!("import session {session_id}")))
+}
+
+fn decision_status(decision: &str) -> ImportResult<&'static str> {
+    match decision {
+        "approve" => Ok("approved"),
+        "exclude" => Ok("excluded"),
+        "defer" => Ok("deferred"),
+        _ => Err(ImportError::Validation(
+            "decision must be approve, exclude, or defer".to_string(),
+        )),
+    }
+}

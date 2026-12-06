@@ -14,6 +14,12 @@ pub mod decimal;
 /// The high-level financial domain model (see `specs/015-database-uml-domains/spec.md`).
 pub mod domain;
 
+/// BX Wealth corpus organization and portfolio import (spec 040).
+pub mod bx_wealth;
+
+/// Generic multi-source document import platform.
+pub mod imports;
+
 /// Source-agnostic market data interface (see `specs/017-yahoo-data-source/spec.md`).
 pub mod market_data;
 
