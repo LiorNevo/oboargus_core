@@ -8,7 +8,9 @@ use obolargus_core::bx_wealth::classify::{
 };
 use obolargus_core::bx_wealth::corpus::inventory;
 use obolargus_core::bx_wealth::error::BxWealthError;
-use obolargus_core::bx_wealth::import::import_corpus;
+use obolargus_core::bx_wealth::import::{
+    import_corpus, stage_k1_summary_reconciliations, stage_reissue_exceptions,
+};
 use obolargus_core::bx_wealth::manifest::Manifest as CorpusManifest;
 use obolargus_core::bx_wealth::migrations::package::{
     create_private_dir, package_path, private_file, read_encrypted,
@@ -327,6 +329,229 @@ async fn an_unknown_fund_is_held_as_a_blocking_exception() {
     assert_eq!(kind, "new_fund");
     assert_eq!(severity, "blocking");
     fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn k1_summary_reconciles_against_individual_k1s() {
+    let _guard = LOCK.lock().await;
+    let Some(pool) = pool().await else { return };
+    let owner = format!("bx-k1-{}", Uuid::new_v4());
+    let run = create_import_run(
+        &pool,
+        &owner,
+        "extract",
+        "inventory",
+        "/tmp/corpus",
+        &serde_json::json!({}),
+    )
+    .await
+    .unwrap();
+    let dataset = create_staged_dataset(
+        &pool,
+        &owner,
+        run,
+        1,
+        "sha256:k1",
+        "manifest:k1",
+        &serde_json::json!({}),
+        &serde_json::json!({}),
+    )
+    .await
+    .unwrap();
+    insert_staged_record(
+        &pool,
+        dataset,
+        &NewStagedRecord {
+            record_type: "tax_record".into(),
+            natural_key: "tax:summary".into(),
+            payload: serde_json::json!({
+                "document_type": "k1_summary",
+                "tax_year": 2025,
+                "fund_code": "BCP VIII",
+                "key_totals": {
+                    "Ordinary business income": "100.00",
+                    "Net long-term capital gain": "5.00"
+                },
+                "source_document_key": "summary.pdf",
+                "source_page": 1
+            }),
+            source_document_key: Some("summary.pdf".into()),
+            source_page: Some(1),
+            status: "staged".into(),
+            reason: None,
+        },
+    )
+    .await
+    .unwrap();
+    for (index, (ordinary, gain)) in [("60.00", "10.00"), ("40.00", "0.00")]
+        .into_iter()
+        .enumerate()
+    {
+        insert_staged_record(
+            &pool,
+            dataset,
+            &NewStagedRecord {
+                record_type: "tax_record".into(),
+                natural_key: format!("tax:individual:{index}"),
+                payload: serde_json::json!({
+                    "document_type": "schedule_k1",
+                    "tax_year": 2025,
+                    "fund_code": "BCP VIII",
+                    "key_totals": {
+                        "Ordinary business income": ordinary,
+                        "Net long-term capital gain": gain
+                    }
+                }),
+                source_document_key: Some(format!("individual-{index}.pdf")),
+                source_page: Some(1),
+                status: "staged".into(),
+                reason: None,
+            },
+        )
+        .await
+        .unwrap();
+    }
+    stage_k1_summary_reconciliations(&pool, dataset)
+        .await
+        .expect("k1 reconciliation");
+    let rows: Vec<(String, serde_json::Value)> = sqlx::query_as(
+        "SELECT natural_key, payload FROM bx_staged_records
+         WHERE dataset_id = $1 AND record_type = 'reconciliation'
+         ORDER BY natural_key",
+    )
+    .bind(dataset)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 2);
+    let ordinary = rows
+        .iter()
+        .find(|(_, payload)| payload["subject_key"] == "Ordinary business income")
+        .expect("ordinary reconciliation");
+    assert_eq!(ordinary.1["status"], "pass");
+    assert_eq!(ordinary.1["expected"], "100.00");
+    let gain = rows
+        .iter()
+        .find(|(_, payload)| payload["subject_key"] == "Net long-term capital gain")
+        .expect("gain reconciliation");
+    assert_eq!(gain.1["status"], "exception");
+    assert_eq!(gain.1["expected"], "5.00");
+    assert_eq!(gain.1["actual"], "10.00");
+}
+
+#[tokio::test]
+async fn a_reissued_document_is_flagged_without_mutating_the_prior_dataset() {
+    let _guard = LOCK.lock().await;
+    let Some(pool) = pool().await else { return };
+    let owner = format!("bx-reissue-{}", Uuid::new_v4());
+    let run1 = create_import_run(
+        &pool,
+        &owner,
+        "extract",
+        "inventory",
+        "/tmp/a",
+        &serde_json::json!({}),
+    )
+    .await
+    .unwrap();
+    let first = create_staged_dataset(
+        &pool,
+        &owner,
+        run1,
+        1,
+        "sha256:a",
+        "manifest:a",
+        &serde_json::json!({}),
+        &serde_json::json!({}),
+    )
+    .await
+    .unwrap();
+    let run2 = create_import_run(
+        &pool,
+        &owner,
+        "extract",
+        "inventory",
+        "/tmp/b",
+        &serde_json::json!({}),
+    )
+    .await
+    .unwrap();
+    let second = create_staged_dataset(
+        &pool,
+        &owner,
+        run2,
+        2,
+        "sha256:b",
+        "manifest:b",
+        &serde_json::json!({}),
+        &serde_json::json!({}),
+    )
+    .await
+    .unwrap();
+    for (dataset, key, sha, name) in [
+        (first, "doc-old", "a", "old.pdf"),
+        (second, "doc-new", "b", "new.pdf"),
+    ] {
+        insert_staged_document(
+            &pool,
+            dataset,
+            &NewStagedDocument {
+                document_key: key.into(),
+                report_key: "report:same".into(),
+                original_filename: name.into(),
+                canonical_filename: name.into(),
+                original_relative_path: name.into(),
+                organized_relative_path: name.into(),
+                sha256: sha.into(),
+                size_bytes: 1,
+                mime_type: "application/pdf".into(),
+                document_family: "fund_distribution".into(),
+                document_date: None,
+                period_start: None,
+                period_end: None,
+                tax_year: None,
+                fund_id: None,
+                jurisdiction: None,
+                variant: None,
+                rendition_group: None,
+                parent_document_key: None,
+                classification_confidence: Some(Decimal::ONE),
+                extraction_status: "parsed".into(),
+                page_count: Some(1),
+                status: "staged".into(),
+                reason: None,
+            },
+        )
+        .await
+        .unwrap();
+    }
+    stage_reissue_exceptions(&pool, second, &owner)
+        .await
+        .expect("reissue detection");
+    let (kind, severity): (String, String) =
+        sqlx::query_as("SELECT kind, severity FROM bx_exceptions WHERE dataset_id = $1")
+            .bind(second)
+            .fetch_one(&pool)
+            .await
+            .expect("reissue exception");
+    assert_eq!(kind, "reissue");
+    assert_eq!(severity, "warning");
+    let old_status: String = sqlx::query_scalar(
+        "SELECT status FROM bx_staged_documents WHERE dataset_id = $1 AND document_key = 'doc-old'",
+    )
+    .bind(first)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(old_status, "staged");
+    let new_status: String = sqlx::query_scalar(
+        "SELECT status FROM bx_staged_documents WHERE dataset_id = $1 AND document_key = 'doc-new'",
+    )
+    .bind(second)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(new_status, "exception");
 }
 
 #[test]

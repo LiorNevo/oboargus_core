@@ -385,6 +385,8 @@ pub async fn import_corpus_with_run(
     let mut totals = compute_totals(pool, dataset_id).await?;
     totals["import_counts"] = serde_json::to_value(&counts)?;
     stage_reconciliations(pool, dataset_id, &totals).await?;
+    stage_k1_summary_reconciliations(pool, dataset_id).await?;
+    stage_reissue_exceptions(pool, dataset_id, owner_id).await?;
     update_dataset_summary(pool, dataset_id, &record_counts_value, &totals).await?;
 
     let counts_json = serde_json::to_value(&counts)?;
@@ -503,6 +505,181 @@ async fn stage_reconciliations(
         None,
     )
     .await?;
+    Ok(())
+}
+
+/// Flag a document whose report identity already exists with different bytes.
+///
+/// The prior dataset is never mutated; the new document is staged as an
+/// exception and the report names both document versions.
+pub async fn stage_reissue_exceptions(
+    pool: &PgPool,
+    dataset_id: Uuid,
+    owner_id: &str,
+) -> Result<(), BxWealthError> {
+    let prior: Vec<(String, String, String, i32)> = sqlx::query_as(
+        "SELECT d.report_key, d.document_key, d.sha256, ds.version
+         FROM bx_staged_documents d
+         JOIN bx_staged_datasets ds ON ds.id = d.dataset_id
+         WHERE ds.owner_id = $1 AND ds.id <> $2
+           AND ds.status IN ('draft', 'approved', 'superseded')
+         ORDER BY ds.version DESC",
+    )
+    .bind(owner_id)
+    .bind(dataset_id)
+    .fetch_all(pool)
+    .await?;
+    let current: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT report_key, document_key, sha256 FROM bx_staged_documents
+         WHERE dataset_id = $1",
+    )
+    .bind(dataset_id)
+    .fetch_all(pool)
+    .await?;
+    for (report_key, document_key, sha256) in current {
+        let Some((_, prior_key, prior_sha, prior_version)) =
+            prior.iter().find(|(prior_report, _, prior_sha, _)| {
+                prior_report == &report_key && prior_sha != &sha256
+            })
+        else {
+            continue;
+        };
+        sqlx::query(
+            "UPDATE bx_staged_documents SET status = 'exception', reason = $3
+             WHERE dataset_id = $1 AND document_key = $2",
+        )
+        .bind(dataset_id)
+        .bind(&document_key)
+        .bind(format!(
+            "reissued document; prior version {prior_version} remains auditable"
+        ))
+        .execute(pool)
+        .await?;
+        insert_exception(
+            pool,
+            dataset_id,
+            Some(&document_key),
+            "reissue",
+            "warning",
+            "document was reissued with different content",
+            &serde_json::json!({
+                "report_key": report_key,
+                "prior_document_key": prior_key,
+                "prior_sha256": prior_sha,
+                "current_sha256": sha256,
+                "prior_dataset_version": prior_version,
+            }),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// Reconcile each K-1 summary key total against the staged individual K-1s.
+///
+/// A summary key is only checked when at least one individual K-1 for the same
+/// tax year (and fund, when the summary names one) reports that key.
+pub async fn stage_k1_summary_reconciliations(
+    pool: &PgPool,
+    dataset_id: Uuid,
+) -> Result<(), BxWealthError> {
+    let rows: Vec<(String, serde_json::Value)> = sqlx::query_as(
+        "SELECT natural_key, payload FROM bx_staged_records
+         WHERE dataset_id = $1 AND record_type = 'tax_record'",
+    )
+    .bind(dataset_id)
+    .fetch_all(pool)
+    .await?;
+    let mut summaries = Vec::new();
+    let mut individuals = Vec::new();
+    for (key, payload) in rows {
+        match payload
+            .get("document_type")
+            .and_then(|value| value.as_str())
+        {
+            Some("k1_summary") => summaries.push((key, payload)),
+            Some("schedule_k1") => individuals.push(payload),
+            _ => {}
+        }
+    }
+    for (summary_key, summary) in summaries {
+        let tax_year = summary.get("tax_year").and_then(|value| value.as_i64());
+        let fund_code = summary
+            .get("fund_code")
+            .and_then(|value| value.as_str())
+            .map(|value| value.to_string());
+        let Some(key_totals) = summary
+            .get("key_totals")
+            .and_then(|value| value.as_object())
+        else {
+            continue;
+        };
+        for (label, expected_value) in key_totals {
+            let Some(expected) = expected_value
+                .as_str()
+                .and_then(|value| value.parse::<Decimal>().ok())
+            else {
+                continue;
+            };
+            let mut actual = Decimal::ZERO;
+            let mut matched = 0usize;
+            for individual in &individuals {
+                if individual.get("tax_year").and_then(|value| value.as_i64()) != tax_year {
+                    continue;
+                }
+                if let Some(fund) = &fund_code
+                    && individual.get("fund_code").and_then(|value| value.as_str()) != Some(fund)
+                {
+                    continue;
+                }
+                let Some(individual_totals) = individual
+                    .get("key_totals")
+                    .and_then(|value| value.as_object())
+                else {
+                    continue;
+                };
+                if let Some(value) = individual_totals
+                    .get(label)
+                    .and_then(|value| value.as_str())
+                    .and_then(|value| value.parse::<Decimal>().ok())
+                {
+                    actual += value;
+                    matched += 1;
+                }
+            }
+            if matched == 0 {
+                continue;
+            }
+            let difference = expected - actual;
+            insert_record(
+                pool,
+                dataset_id,
+                "reconciliation",
+                &format!(
+                    "reconciliation:k1-summary:{}:{}:{}",
+                    tax_year
+                        .map(|year| year.to_string())
+                        .unwrap_or_else(|| "undated".to_string()),
+                    fund_code.as_deref().unwrap_or("portfolio"),
+                    slug(label)
+                ),
+                &serde_json::json!({
+                    "subject_type": "k1_summary_total",
+                    "subject_key": label,
+                    "expected": expected.to_string(),
+                    "actual": actual.to_string(),
+                    "difference": difference.to_string(),
+                    "tolerance": "1",
+                    "status": if difference.abs() <= Decimal::ONE { "pass" } else { "exception" },
+                    "source_document_key": summary.get("source_document_key"),
+                    "source_page": summary.get("source_page"),
+                    "details": { "summary_record": summary_key, "matched_individuals": matched },
+                }),
+                None,
+            )
+            .await?;
+        }
+    }
     Ok(())
 }
 
