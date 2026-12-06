@@ -184,6 +184,22 @@ pub async fn create_import_run(
     Ok(id)
 }
 
+/// Persist progress for a running import.
+pub async fn update_import_run_progress(
+    pool: &PgPool,
+    id: Uuid,
+    phase: &str,
+    counts: &serde_json::Value,
+) -> Result<(), BxWealthError> {
+    sqlx::query("UPDATE bx_import_runs SET phase = $2, counts = $3 WHERE id = $1")
+        .bind(id)
+        .bind(phase)
+        .bind(counts)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 /// Update an import run's terminal state.
 pub async fn finish_import_run(
     pool: &PgPool,

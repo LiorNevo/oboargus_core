@@ -23,6 +23,7 @@ use crate::bx_wealth::staging::{
     NewStagedDocument, NewStagedRecord, create_import_run, create_staged_dataset,
     finish_import_run, insert_exception, insert_staged_document, insert_staged_record,
     mark_document_exception, record_run_document, update_dataset_summary,
+    update_import_run_progress,
 };
 
 /// Import summary.
@@ -199,7 +200,12 @@ pub async fn import_corpus_with_run(
     let mut record_counts = std::collections::BTreeMap::new();
     stage_reference_hierarchy(pool, dataset_id, &mut record_counts).await?;
 
-    for file in &files {
+    update_import_run_progress(pool, run_id, "extract", &serde_json::to_value(&counts)?).await?;
+    for (index, file) in files.iter().enumerate() {
+        if index > 0 && index % 10 == 0 {
+            update_import_run_progress(pool, run_id, "extract", &serde_json::to_value(&counts)?)
+                .await?;
+        }
         if file.size_bytes == 0 {
             counts.skipped += 1;
             record_run_document(

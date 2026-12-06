@@ -265,7 +265,7 @@ pub async fn process_session(
         .execute(pool)
         .await?;
     sqlx::query(
-        "UPDATE import_sessions SET status = 'parsing', phase = 'parse', error = NULL WHERE id = $1",
+        "UPDATE import_sessions SET status = 'parsing', phase = 'detect', error = NULL WHERE id = $1",
     )
     .bind(session_id)
     .execute(pool)
@@ -276,7 +276,14 @@ pub async fn process_session(
     let mut failed_files = 0usize;
     let mut used_adapters: std::collections::BTreeMap<String, String> =
         std::collections::BTreeMap::new();
-    for file in files {
+    for (index, file) in files.into_iter().enumerate() {
+        if index > 0 && index % 5 == 0 {
+            sqlx::query("UPDATE import_sessions SET phase = 'parse', counts = $2 WHERE id = $1")
+                .bind(session_id)
+                .bind(serde_json::Value::Object(counts.clone()))
+                .execute(pool)
+                .await?;
+        }
         if file.status == "duplicate" {
             insert_exception(
                 pool,
