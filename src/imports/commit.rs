@@ -1,8 +1,9 @@
 //! Transactional commit of an approved import session.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use chrono::Utc;
+use chrono::{NaiveDate, Utc};
+use sha2::Digest;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -39,6 +40,20 @@ pub async fn commit_session(
         .filter(|document| document.status == "excluded")
         .map(|document| document.id)
         .collect();
+    let mappings: HashMap<(String, String), (String, Uuid)> = sqlx::query_as(
+        "SELECT source_type, source_key, target_entity_type, target_entity_id
+         FROM import_mappings WHERE session_id = $1",
+    )
+    .bind(session_id)
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .map(
+        |(source_type, source_key, target_type, target_id): (String, String, String, Uuid)| {
+            ((source_type, source_key), (target_type, target_id))
+        },
+    )
+    .collect();
     let mut counts = CommitCounts::default();
     let commit_id = Uuid::new_v4();
     let mut tx = pool.begin().await?;
@@ -77,15 +92,32 @@ pub async fn commit_session(
             counts.skipped += 1;
             continue;
         }
-        let target_id = record.target_entity_id.unwrap_or(record.id);
+        let mapped = mappings
+            .get(&(record.record_type.clone(), record.natural_key.clone()))
+            .or_else(|| mappings.get(&("record".to_string(), record.natural_key.clone())));
+        let target = record
+            .target_entity_id
+            .zip(record.target_entity_type.clone())
+            .or_else(|| mapped.map(|(kind, id)| (*id, kind.clone())));
+        let (target_id, target_type) = match target {
+            Some((id, kind)) => (Some(id), Some(kind)),
+            None => (None, None),
+        };
+        if let (Some(id), Some(kind)) = (target_id, target_type.as_deref())
+            && write_reference_fact(&mut tx, &record, kind, id).await?
+        {
+            counts.created += 1;
+        }
         sqlx::query(
             r#"UPDATE import_records
                SET status = 'committed', target_entity_id = $2,
-                   target_entity_type = COALESCE(target_entity_type, 'import_record')
+                   target_entity_type = $3,
+                   reason = CASE WHEN $2 IS NULL THEN 'no destination mapping' ELSE NULL END
                WHERE id = $1"#,
         )
         .bind(record.id)
         .bind(target_id)
+        .bind(target_type.as_deref())
         .execute(&mut *tx)
         .await?;
         *counts
@@ -131,6 +163,94 @@ pub async fn commit_session(
         totals: session.totals,
         committed_at,
     })
+}
+
+/// Write one mapped canonical record into the shared domain as a temporal
+/// fact. Returns true when a fact was written.
+async fn write_reference_fact(
+    tx: &mut sqlx::PgConnection,
+    record: &crate::imports::session::ImportRecord,
+    target_type: &str,
+    target_id: Uuid,
+) -> ImportResult<bool> {
+    let as_of = record_date(&record.payload);
+    let valid_at = as_of
+        .and_hms_opt(0, 0, 0)
+        .map(|value| value.and_utc())
+        .unwrap_or_else(Utc::now);
+    let known_at = Utc::now();
+    let fact_type = "import.record";
+    sqlx::query(
+        "INSERT INTO fact_types
+             (fact_type, display_name, description, storage_kind, aggregation)
+         VALUES ($1, 'Imported record', 'Canonical record committed from a document import',
+                 'text', 'none')
+         ON CONFLICT (fact_type) DO NOTHING",
+    )
+    .bind(fact_type)
+    .execute(&mut *tx)
+    .await?;
+    for subject in ["asset", "portfolio"] {
+        sqlx::query(
+            "INSERT INTO fact_type_subjects (fact_type, subject_kind)
+             VALUES ($1, $2) ON CONFLICT DO NOTHING",
+        )
+        .bind(fact_type)
+        .bind(subject)
+        .execute(&mut *tx)
+        .await?;
+    }
+    let value = serde_json::to_string(&serde_json::json!({
+        "adapter_id": record.adapter_id,
+        "adapter_version": record.adapter_version,
+        "record_type": record.record_type,
+        "natural_key": record.natural_key,
+        "payload": record.payload,
+    }))?;
+    let source = format!("import:{}", record.id);
+    let content_hash = hex::encode(sha2::Sha256::digest(
+        format!("{value}:{valid_at}").as_bytes(),
+    ));
+    let fact_id = Uuid::new_v4();
+    let inserted: Uuid = sqlx::query_scalar(
+        r#"INSERT INTO temporal_facts
+               (id, asset_id, portfolio_id, fact_type, valid_at, known_at,
+                source, content_hash)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           ON CONFLICT (subject_kind, subject_id, fact_type, valid_at, known_at, source)
+           DO UPDATE SET content_hash = EXCLUDED.content_hash
+           RETURNING id"#,
+    )
+    .bind(fact_id)
+    .bind((target_type == "asset").then_some(target_id))
+    .bind((target_type == "portfolio").then_some(target_id))
+    .bind(fact_type)
+    .bind(valid_at)
+    .bind(known_at)
+    .bind(&source)
+    .bind(&content_hash)
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO fact_text_values (fact_id, value) VALUES ($1, $2)
+         ON CONFLICT (fact_id) DO UPDATE SET value = EXCLUDED.value",
+    )
+    .bind(inserted)
+    .bind(&value)
+    .execute(&mut *tx)
+    .await?;
+    Ok(true)
+}
+
+fn record_date(payload: &serde_json::Value) -> NaiveDate {
+    for key in ["effective_date", "as_of_date", "document_date", "date"] {
+        if let Some(value) = payload.get(key).and_then(|value| value.as_str())
+            && let Ok(date) = NaiveDate::parse_from_str(value, "%Y-%m-%d")
+        {
+            return date;
+        }
+    }
+    Utc::now().date_naive()
 }
 
 /// Discard a session without deleting its audit trail.

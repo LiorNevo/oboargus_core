@@ -64,3 +64,42 @@ fn bx_equity_fixture_parses_units_value_and_distributions() {
     assert_eq!(parsed.total_value.to_string(), "305880");
     assert_eq!(parsed.distributions.len(), 1);
 }
+
+#[test]
+fn bx_distribution_account_summary_parses_units_rate_and_sources() {
+    use obolargus_core::bx_wealth::extract::{DocumentText, TextPage};
+    use obolargus_core::bx_wealth::parse::bx_distribution::parse;
+
+    let text = "Blackstone Distributions Summary - February 12, 2024\n\
+                Delivered Common Stock in Brokerage 65\n\
+                Undelivered Common Units Entitled to Distributions 784\n\
+                Total Common Units Entitled to Distributions 849\n\
+                Distribution per Unit $0.94\n\
+                Gross Common Distribution $798.06\n\
+                Net Common Distribution $798.06\n\
+                Net Distribution Payment Sources\n\
+                Wire Payments  $ -\n\
+                Merrill Lynch Brokerage Payment 61.10\n\
+                Payroll Payments (1) 736.96\n\
+                Net Distribution $798.06";
+    let document = DocumentText {
+        pages: vec![TextPage {
+            page: 1,
+            text: text.to_string(),
+        }],
+    };
+    let parsed = parse(&document).expect("bx account summary");
+    assert_eq!(
+        parsed.effective_date,
+        chrono::NaiveDate::from_ymd_opt(2024, 2, 12)
+    );
+    assert_eq!(parsed.delivered_units.to_string(), "65");
+    assert_eq!(parsed.undelivered_units.to_string(), "784");
+    assert_eq!(parsed.total_units.to_string(), "849");
+    assert_eq!(parsed.distribution_per_unit.to_string(), "0.94");
+    assert_eq!(parsed.gross_amount.to_string(), "798.06");
+    assert_eq!(parsed.net_amount.to_string(), "798.06");
+    assert_eq!(parsed.payment_sources.len(), 3);
+    assert_eq!(parsed.payment_sources[0].0, "Wire Payments");
+    assert_eq!(parsed.payment_sources[2].1.to_string(), "736.96");
+}

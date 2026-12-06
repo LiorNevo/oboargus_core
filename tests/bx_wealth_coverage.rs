@@ -8,6 +8,7 @@ use obolargus_core::bx_wealth::classify::{
 };
 use obolargus_core::bx_wealth::corpus::inventory;
 use obolargus_core::bx_wealth::error::BxWealthError;
+use obolargus_core::bx_wealth::import::import_corpus;
 use obolargus_core::bx_wealth::manifest::Manifest as CorpusManifest;
 use obolargus_core::bx_wealth::migrations::package::{
     create_private_dir, package_path, private_file, read_encrypted,
@@ -303,6 +304,29 @@ async fn staging_runs_datasets_documents_records_and_decisions() {
         Err(BxWealthError::ReconciliationFailed(_))
     ));
     discard_dataset(&pool, dataset).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_unknown_fund_is_held_as_a_blocking_exception() {
+    let _guard = LOCK.lock().await;
+    let Some(pool) = pool().await else { return };
+    let root = temp_root("new-fund");
+    let fixture = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/bx_wealth/sample.pdf");
+    fs::copy(&fixture, root.join("02-25-26 NEWFUND - Distribution.pdf")).unwrap();
+    let owner = format!("bx-new-fund-{}", Uuid::new_v4());
+    let summary = import_corpus(&pool, &owner, &root)
+        .await
+        .expect("import unknown fund");
+    let (kind, severity): (String, String) =
+        sqlx::query_as("SELECT kind, severity FROM bx_exceptions WHERE dataset_id = $1")
+            .bind(summary.dataset_id)
+            .fetch_one(&pool)
+            .await
+            .expect("exception");
+    assert_eq!(kind, "new_fund");
+    assert_eq!(severity, "blocking");
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

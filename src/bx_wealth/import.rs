@@ -271,16 +271,19 @@ pub async fn import_corpus_with_run(
         )
         .await?;
         if let Some(reason) = &reason {
+            let (kind, severity) = if text.is_none() {
+                ("unreadable", "warning")
+            } else if crate::bx_wealth::classify::requires_single_fund(classification.family) {
+                ("new_fund", "blocking")
+            } else {
+                ("classification", "warning")
+            };
             insert_exception(
                 pool,
                 dataset_id,
                 Some(&file.document_key),
-                if text.is_none() {
-                    "unreadable"
-                } else {
-                    "classification"
-                },
-                "warning",
+                kind,
+                severity,
                 reason,
                 &serde_json::json!({ "family": classification.family.as_str() }),
             )
@@ -1110,6 +1113,58 @@ async fn stage_parsed(
                     .entry("bx_equity_distribution".to_string())
                     .or_insert(0) += 1;
             }
+        }
+        ParsedFamily::BxDistribution(account) => {
+            let as_of = account.effective_date.or(classification.document_date);
+            let key = format!(
+                "bx-account-distribution:{}:{}",
+                as_of
+                    .map(|date| date.to_string())
+                    .unwrap_or_else(|| "undated".to_string()),
+                file.document_key
+            );
+            let payment_sources: Vec<serde_json::Value> = account
+                .payment_sources
+                .iter()
+                .map(|(name, amount)| {
+                    serde_json::json!({ "name": name, "amount": amount.to_string() })
+                })
+                .collect();
+            insert_record(
+                pool,
+                dataset_id,
+                "bx_equity_distribution",
+                &key,
+                &serde_json::json!({
+                    "portfolio_key": "portfolio:bx-units",
+                    "effective_date": as_of,
+                    "units_entitled": account.total_units.to_string(),
+                    "delivered_units": account.delivered_units.to_string(),
+                    "undelivered_units": account.undelivered_units.to_string(),
+                    "distribution_per_unit": account.distribution_per_unit.to_string(),
+                    "gross_amount": account.gross_amount.to_string(),
+                    "net_amount": account.net_amount.to_string(),
+                    "net_common_amount": account.net_common_amount.to_string(),
+                    "payment_sources": payment_sources,
+                    "currency": "USD",
+                    "source_document_key": file.document_key,
+                    "source_page": 1,
+                }),
+                Some((&file.document_key, 1)),
+            )
+            .await?;
+            counts.records.insert(
+                "bx_equity_distribution".to_string(),
+                counts
+                    .records
+                    .get("bx_equity_distribution")
+                    .copied()
+                    .unwrap_or(0)
+                    + 1,
+            );
+            *record_counts
+                .entry("bx_equity_distribution".to_string())
+                .or_insert(0) += 1;
         }
         ParsedFamily::Tax(tax) => {
             let tax_year = classification.tax_year;

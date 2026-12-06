@@ -194,6 +194,30 @@ fn map_parsed(parsed: ParsedFamily, filename: &str, batch: &mut ParsedBatch) {
                 }),
             ));
         }
+        ParsedFamily::BxDistribution(account) => {
+            batch.records.push(CanonicalRecord::new(
+                "bx_equity_distribution",
+                format!(
+                    "bx:account-distribution:{filename}:{}",
+                    account
+                        .effective_date
+                        .map(|date| date.to_string())
+                        .unwrap_or_else(|| "undated".to_string())
+                ),
+                serde_json::json!({
+                    "effective_date": account.effective_date,
+                    "units_entitled": account.total_units.to_string(),
+                    "distribution_per_unit": account.distribution_per_unit.to_string(),
+                    "gross_amount": account.gross_amount.to_string(),
+                    "net_amount": account.net_amount.to_string(),
+                    "payment_sources": account.payment_sources.iter()
+                        .map(|(name, amount)| serde_json::json!({ "name": name, "amount": amount.to_string() }))
+                        .collect::<Vec<_>>(),
+                    "currency": "USD",
+                    "source": "bx_wealth",
+                }),
+            ));
+        }
         ParsedFamily::Tax(tax) => {
             batch.records.push(CanonicalRecord::new(
                 "tax_form",

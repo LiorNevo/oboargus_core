@@ -375,6 +375,23 @@ const CATALOG: &[FactTypeDef] = &[
         fields: VALUE_TEXT_FIELDS,
     },
     FactTypeDef {
+        fact_type: "import.record",
+        display_name: "Imported record",
+        description: "A canonical record committed from a document import.",
+        storage_kind: StorageKind::Text,
+        aggregation: "none",
+        unit: None,
+        observation_kind: None,
+        interval_seconds: None,
+        schema_version: 1,
+        subjects: &[
+            SubjectKind::Asset,
+            SubjectKind::Issuer,
+            SubjectKind::Portfolio,
+        ],
+        fields: VALUE_TEXT_FIELDS,
+    },
+    FactTypeDef {
         fact_type: "gics_sector",
         display_name: "GICS sector",
         description: "The asset's GICS sector classification.",

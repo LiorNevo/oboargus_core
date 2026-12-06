@@ -314,6 +314,7 @@
           "x-obolargus-known-values": [
             "market_price",
             "name",
+            "import.record",
             "gics_sector",
             "gics_industry",
             "nav",
@@ -463,6 +464,7 @@
           "x-obolargus-known-values": [
             "market_price",
             "name",
+            "import.record",
             "gics_sector",
             "gics_industry",
             "nav",
@@ -662,6 +664,38 @@
         "storage_kind": "text",
         "subjects": [
           "asset"
+        ],
+        "unit": null
+      }
+    },
+    "FactType.import.record": {
+      "additionalProperties": false,
+      "description": "A canonical record committed from a document import.",
+      "properties": {
+        "type": {
+          "const": "import.record"
+        },
+        "value": {
+          "$ref": "#/$defs/FactValue.text"
+        }
+      },
+      "required": [
+        "type",
+        "value"
+      ],
+      "type": "object",
+      "x-obolargus-fact-type": {
+        "aggregation": "none",
+        "display_name": "Imported record",
+        "fact_type": "import.record",
+        "interval_seconds": null,
+        "observation_kind": null,
+        "schema_version": 1,
+        "storage_kind": "text",
+        "subjects": [
+          "asset",
+          "issuer",
+          "portfolio"
         ],
         "unit": null
       }
@@ -1759,6 +1793,7 @@
           "x-obolargus-known-values": [
             "market_price",
             "name",
+            "import.record",
             "gics_sector",
             "gics_industry",
             "nav",

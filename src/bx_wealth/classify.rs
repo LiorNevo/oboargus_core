@@ -147,7 +147,8 @@ pub fn classify_filename(filename: &str) -> Classification {
 }
 
 /// Families whose source document names exactly one fund in its filename.
-fn requires_single_fund(family: DocumentFamily) -> bool {
+/// Families whose source document names exactly one fund.
+pub fn requires_single_fund(family: DocumentFamily) -> bool {
     matches!(
         family,
         DocumentFamily::FundDistribution | DocumentFamily::FundFinancialStatements

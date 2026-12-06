@@ -4,6 +4,7 @@
 //! values. They never write the database; staging and migration generation are
 //! separate layers.
 
+pub mod bx_distribution;
 pub mod bx_equity;
 pub mod capital_call;
 pub mod distribution;
@@ -185,6 +186,8 @@ pub enum ParsedFamily {
     Ytd(ParsedYtd),
     /// BX equity statement.
     BxEquity(bx_equity::ParsedBxEquity),
+    /// BX distribution account summary.
+    BxDistribution(bx_distribution::ParsedBxAccountDistribution),
     /// Tax document.
     Tax(tax::ParsedTax),
     /// Family has no structured economic records.
@@ -209,6 +212,9 @@ pub fn parse_document(
         )),
         DocumentFamily::YtdDistribution => Ok(ParsedFamily::Ytd(ytd_distribution::parse(text)?)),
         DocumentFamily::BxEquityStatement => Ok(ParsedFamily::BxEquity(bx_equity::parse(text)?)),
+        DocumentFamily::BxDistributionsAccountSummary => {
+            Ok(ParsedFamily::BxDistribution(bx_distribution::parse(text)?))
+        }
         _ => Ok(ParsedFamily::Unsupported),
     }
 }

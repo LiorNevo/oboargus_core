@@ -104,6 +104,11 @@ fn bx_wealth_adapter_maps_every_parsed_family() {
             "As of March 31, 2026\nBREP X 1 2 3 4 5 6 7 8 9 10 11 17.36",
             "reconciliation",
         ),
+        (
+            "02-17-26 - BX Distributions Account Summary.pdf",
+            "Blackstone Distributions Summary - February 12, 2024\nDelivered Common Stock in Brokerage 65\nUndelivered Common Units Entitled to Distributions 784\nTotal Common Units Entitled to Distributions 849\nDistribution per Unit $0.94\nGross Common Distribution $798.06\nNet Common Distribution $798.06\nNet Distribution Payment Sources\nWire Payments  $ -\nMerrill Lynch Brokerage Payment 61.10\nPayroll Payments (1) 736.96\nNet Distribution $798.06",
+            "bx_equity_distribution",
+        ),
     ];
     for (filename, text, expected) in cases {
         let file = bx_file(filename, text);

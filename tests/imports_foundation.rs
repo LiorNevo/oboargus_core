@@ -423,7 +423,7 @@ async fn excluding_a_document_keeps_its_records_out_of_the_commit() {
     let session = create_session(&pool, "owner-1", "upload", None)
         .await
         .unwrap();
-    store_upload(
+    let stored = store_upload(
         &pool,
         &storage,
         "owner-1",
@@ -460,6 +460,10 @@ async fn excluding_a_document_keeps_its_records_out_of_the_commit() {
     assert_eq!(report.counts.skipped, 1);
     let records = list_records(&pool, session.id).await.unwrap();
     assert_eq!(records[0].status, "excluded");
+    let bytes = read_upload(&pool, &storage, "owner-1", stored.file_id)
+        .await
+        .expect("source file is preserved after document exclusion");
+    assert!(bytes.starts_with(b"Date,Action"));
 }
 
 #[test]
