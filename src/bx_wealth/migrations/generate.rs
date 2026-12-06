@@ -23,6 +23,9 @@ use crate::bx_wealth::staging::{
     StagedDocument, StagedRecord, list_seed_documents, list_seed_records,
 };
 
+/// Maximum plaintext document bytes per generated seed chunk.
+pub const DOCUMENT_CHUNK_BYTES: usize = 4 * 1024 * 1024;
+
 type ApprovedRow = (
     Uuid,
     String,
@@ -129,31 +132,62 @@ pub async fn generate_package(
                 actual,
             });
         }
-        let sql = format!(
-            "INSERT INTO bx_document_content (document_id, content, sha256, size_bytes, mime_type) \
-             VALUES ({}, {}, {}, {}, {}) ON CONFLICT (document_id) DO NOTHING;\n",
-            sql_literal::uuid(BxId::from_natural_key(&document.document_key).as_uuid()),
-            sql_literal::bytea_base64(&bytes),
-            sql_literal::text(&document.sha256),
-            bytes.len(),
-            sql_literal::text(&document.mime_type),
-        );
-        let relative = format!("seed/documents/{:04}.sql.age", index + 1);
-        let file = write_seed_file(
-            &seed_dir.join(format!("documents/{:04}.sql", index + 1)),
-            &relative,
-            10_000 + index as i32,
-            "seed",
-            sql.as_bytes(),
-            recipient,
-        )?;
-        files.push(file.clone());
+        if bytes.len() as i64 != document.size_bytes {
+            return Err(BxWealthError::ChecksumMismatch {
+                subject: document.document_key.clone(),
+                expected: document.size_bytes.to_string(),
+                actual: bytes.len().to_string(),
+            });
+        }
+        let document_uuid = BxId::from_natural_key(&document.document_key).as_uuid();
+        let mut chunks = Vec::new();
+        let mut emitted = 0usize;
+        for (part, chunk) in bytes.chunks(DOCUMENT_CHUNK_BYTES).enumerate() {
+            let sql = if part == 0 {
+                format!(
+                    "INSERT INTO bx_document_content (document_id, content, sha256, size_bytes, mime_type) \
+                     VALUES ({}, {}, {}, {}, {}) ON CONFLICT (document_id) DO NOTHING;\n",
+                    sql_literal::uuid(document_uuid),
+                    sql_literal::bytea_base64(chunk),
+                    sql_literal::text(&document.sha256),
+                    bytes.len(),
+                    sql_literal::text(&document.mime_type),
+                )
+            } else {
+                format!(
+                    "UPDATE bx_document_content SET content = content || {} \
+                     WHERE document_id = {};\n",
+                    sql_literal::bytea_base64(chunk),
+                    sql_literal::uuid(document_uuid),
+                )
+            };
+            emitted += chunk.len();
+            let stem = format!("documents/{:04}_part{:02}", index + 1, part + 1);
+            let relative = format!("seed/{stem}.sql.age");
+            let file = write_seed_file(
+                &seed_dir.join(format!("{stem}.sql")),
+                &relative,
+                10_000 + index as i32 * 100 + part as i32,
+                "seed",
+                sql.as_bytes(),
+                recipient,
+            )?;
+            files.push(file.clone());
+            chunks.push(file);
+        }
+        if emitted != bytes.len() {
+            return Err(BxWealthError::ChecksumMismatch {
+                subject: document.document_key.clone(),
+                expected: bytes.len().to_string(),
+                actual: emitted.to_string(),
+            });
+        }
         document_entries.push(DocumentEntry {
             document_key: document.document_key.clone(),
             sha256: document.sha256.clone(),
             size_bytes: document.size_bytes as u64,
             mime_type: document.mime_type.clone(),
-            chunks: vec![file],
+            chunks,
         });
     }
 

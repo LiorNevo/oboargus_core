@@ -143,6 +143,11 @@ fn synthetic_corpus(name: &str) -> PathBuf {
             "BREP X 1 2 3 4 5 6 7 8 9 10 11 17.36",
         ],
     );
+    fs::write(
+        root.join("02-25-26 BREP X - Distribution - large.pdf"),
+        vec![b'%'; 5 * 1024 * 1024],
+    )
+    .unwrap();
     root
 }
 
@@ -194,7 +199,14 @@ async fn synthetic_corpus_imports_approves_and_generates_a_verifiable_package() 
     let manifest = generate_package(&pool, dataset.id, &out, &recipient, "synthetic-package")
         .await
         .expect("generate package");
-    assert_eq!(manifest.documents.len(), 6);
+    assert_eq!(manifest.documents.len(), 7);
+    assert!(
+        manifest
+            .documents
+            .iter()
+            .any(|document| document.chunks.len() > 1),
+        "the 5 MB document must be emitted in multiple chunks"
+    );
     assert!(!manifest.files.is_empty());
     let identity_path = root.join("identity.txt");
     fs::write(&identity_path, &identity).unwrap();
@@ -219,8 +231,14 @@ async fn synthetic_corpus_imports_approves_and_generates_a_verifiable_package() 
     )
     .await
     .expect("verify dataset");
-    assert_eq!(summary.documents, 6);
+    assert_eq!(summary.documents, 7);
     assert_eq!(summary.funds, 15);
     assert_eq!(summary.portfolios, 22);
+    let max_content: i64 =
+        sqlx::query_scalar("SELECT MAX(octet_length(content))::bigint FROM bx_document_content")
+            .fetch_one(&pool)
+            .await
+            .expect("document content length");
+    assert_eq!(max_content, 5 * 1024 * 1024);
     fs::remove_dir_all(root).unwrap();
 }
