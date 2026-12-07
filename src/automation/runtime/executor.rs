@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 use crate::automation::error::NodeExecutionError;
 use crate::automation::flow::document::{FlowDocument, FlowNode, Wire};
 use crate::automation::model::RunStatus;
-use crate::automation::nodes::{NodeContext, NodeOutput, NodeRegistry, NoopLogger, NoopSecrets};
+use crate::automation::nodes::{EnvSecrets, NodeContext, NodeOutput, NodeRegistry, TracingLogger};
 use crate::automation::runtime::bus::{MessageEnvelope, RunMetadata};
 use crate::automation::runtime::context::{ContextScope, ContextStore};
 use crate::automation::runtime::policy;
@@ -435,6 +435,8 @@ impl<'a> Execution<'a> {
                 self.observer
                     .node_started(&qualified, attempt, &envelope.msg)
                     .await;
+                let secrets = EnvSecrets;
+                let logger = TracingLogger;
                 let ctx = NodeContext {
                     run: self.run.clone(),
                     node_id: &qualified,
@@ -443,9 +445,9 @@ impl<'a> Execution<'a> {
                     context,
                     pool: self.pool,
                     market_data: self.market_data,
-                    secrets: &NoopSecrets,
+                    secrets: &secrets,
                     cancel: self.cancel.clone(),
-                    logger: &NoopLogger,
+                    logger: &logger,
                 };
                 let attempt_result = tokio::time::timeout(
                     Duration::from_secs(node.timeout_seconds as u64),

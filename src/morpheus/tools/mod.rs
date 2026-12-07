@@ -202,21 +202,6 @@ fn default_specs() -> Vec<ToolSpec> {
             ),
         },
         ToolSpec {
-            id: "market_data.series",
-            version: 1,
-            display_name: "Read a price series",
-            description: "Read a bounded date range of prices for an instrument.",
-            risk: ToolRisk::Read,
-            parameters: closed(
-                json!({
-                    "identifier": { "type": "string", "minLength": 1, "maxLength": 64 },
-                    "from": { "type": "string", "format": "date" },
-                    "to": { "type": "string", "format": "date" }
-                }),
-                vec!["identifier", "from", "to"],
-            ),
-        },
-        ToolSpec {
             id: "data_load.history",
             version: 1,
             display_name: "Read load history",
@@ -233,35 +218,6 @@ fn default_specs() -> Vec<ToolSpec> {
                     "to": { "type": "string", "format": "date" }
                 }),
                 vec![],
-            ),
-        },
-        ToolSpec {
-            id: "market_data.load",
-            version: 1,
-            display_name: "Load market data",
-            description: "Load prices for one instrument and date.",
-            risk: ToolRisk::Write,
-            parameters: closed(
-                json!({
-                    "identifier": { "type": "string", "minLength": 1, "maxLength": 64 },
-                    "date": { "type": "string", "format": "date" }
-                }),
-                vec!["identifier", "date"],
-            ),
-        },
-        ToolSpec {
-            id: "temporal.fact.append",
-            version: 1,
-            display_name: "Append a fact value",
-            description: "Append a corrected value to a temporal fact.",
-            risk: ToolRisk::Write,
-            parameters: closed(
-                json!({
-                    "fact_id": { "type": "string", "minLength": 1, "maxLength": 120 },
-                    "valid_time": { "type": "string", "format": "date-time" },
-                    "value": { "type": "string", "maxLength": 4000 }
-                }),
-                vec!["fact_id", "valid_time", "value"],
             ),
         },
     ]
@@ -335,7 +291,7 @@ mod tests {
         let spec = catalog.get("assets.search").expect("tool");
         assert_eq!(spec.spec_hash(), spec.spec_hash());
         assert!(catalog.get("nope").is_none());
-        assert_eq!(catalog.specs().len(), 6);
+        assert_eq!(catalog.specs().len(), 3);
     }
 
     #[test]
@@ -349,13 +305,6 @@ mod tests {
         assert_eq!(
             lookup.summarize(&json!({"identifier": "TICKER:AAPL", "range": "5d"})),
             "identifier: TICKER:AAPL, range: 5d"
-        );
-
-        let series = catalog.get("market_data.series").expect("series");
-        assert!(
-            series
-                .summarize(&json!({"identifier": "AAPL"}))
-                .starts_with("identifier: AAPL, range: ")
         );
 
         let history = catalog.get("data_load.history").expect("history");
@@ -374,18 +323,6 @@ mod tests {
         );
         assert_eq!(history.summarize(&json!({})), "limit: ");
 
-        let load = catalog.get("market_data.load").expect("load");
-        assert_eq!(
-            load.summarize(&json!({"identifier": "AAPL", "date": "2026-01-02"})),
-            "identifier: AAPL, date: 2026-01-02"
-        );
-
-        let append = catalog.get("temporal.fact.append").expect("append");
-        assert_eq!(
-            append.summarize(&json!({"fact_id": "nav", "valid_time": "2026-01-02T00:00:00Z"})),
-            "fact: nav, valid time: 2026-01-02T00:00:00Z"
-        );
-
         let custom = ToolSpec {
             id: "custom.tool",
             version: 1,
@@ -400,9 +337,9 @@ mod tests {
     #[test]
     fn descriptors_expose_wire_risk_names() {
         let catalog = ToolCatalog::new(&[]).expect("catalog");
-        let descriptor = ToolDescriptor::from(catalog.get("market_data.load").expect("tool"));
-        assert_eq!(descriptor.id, "market_data.load");
-        assert_eq!(descriptor.risk, "write");
+        let descriptor = ToolDescriptor::from(catalog.get("market_data.lookup").expect("tool"));
+        assert_eq!(descriptor.id, "market_data.lookup");
+        assert_eq!(descriptor.risk, "read");
         assert_eq!(descriptor.version, 1);
         assert!(json!(descriptor).get("display_name").is_some());
     }

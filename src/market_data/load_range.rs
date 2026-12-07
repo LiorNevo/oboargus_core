@@ -707,7 +707,7 @@ mod tests {
 
     use crate::market_data::data_domain::DataDomain;
     use crate::market_data::load::DEFAULT_ASSET_CURRENCY;
-    use crate::market_data::trait_::MarketDataProvider;
+    use crate::market_data::provider::MarketDataProvider;
     use crate::market_data::types::{
         HistoricalRange, HistoricalRangeRequest, LatestBar, LatestBarRequest, PriceBar,
         TickerLookupRequest, TickerLookupResult,

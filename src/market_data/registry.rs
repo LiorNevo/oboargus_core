@@ -16,7 +16,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::market_data::data_domain::DataDomain;
 use crate::market_data::error::MarketDataProviderError;
-use crate::market_data::trait_::MarketDataProvider;
+use crate::market_data::provider::MarketDataProvider;
 use crate::market_data::types::{
     HistoricalRange, HistoricalRangeRequest, LatestBar, LatestBarRequest, TickerLookupHit,
     TickerLookupRequest, TickerLookupResult,

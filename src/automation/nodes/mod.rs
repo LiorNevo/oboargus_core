@@ -192,6 +192,37 @@ impl NodeLogger for NoopLogger {
     fn log(&self, _level: &str, _message: &str, _fields: Option<Value>) {}
 }
 
+/// Resolves secrets from `OBO_SECRET_<NAME>` environment variables.
+///
+/// Names are upper-cased and `.`, `-`, `/` become `_`; for example
+/// `{{secrets.api.token}}` reads `OBO_SECRET_API_TOKEN`.
+pub struct EnvSecrets;
+
+impl SecretResolver for EnvSecrets {
+    fn resolve(&self, name: &str) -> Option<String> {
+        let normalized = name
+            .trim()
+            .to_ascii_uppercase()
+            .replace(['.', '-', '/'], "_");
+        std::env::var(format!("OBO_SECRET_{normalized}")).ok()
+    }
+}
+
+/// Writes node logs through `tracing`.
+pub struct TracingLogger;
+
+impl NodeLogger for TracingLogger {
+    fn log(&self, level: &str, message: &str, fields: Option<Value>) {
+        match level.to_ascii_lowercase().as_str() {
+            "error" | "critical" => tracing::error!(fields = ?fields, "{message}"),
+            "warn" | "warning" => tracing::warn!(fields = ?fields, "{message}"),
+            "debug" => tracing::debug!(fields = ?fields, "{message}"),
+            "trace" => tracing::trace!(fields = ?fields, "{message}"),
+            _ => tracing::info!(fields = ?fields, "{message}"),
+        }
+    }
+}
+
 /// Execution context passed to a node.
 pub struct NodeContext<'a> {
     /// Run metadata.

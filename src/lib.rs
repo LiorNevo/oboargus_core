@@ -1,15 +1,16 @@
 //! obolargus-core: shared financial domain library.
 //!
-//! This skeleton crate is the shared dependency target of
+//! This crate is the shared dependency target of
 //! [`obolargus-server`](https://github.com/LiorNevo/obolargus-server) and
-//! [`obolargus-cli`](https://github.com/LiorNevo/obolargus-cli). It
-//! intentionally carries no business logic yet; domain models and behavior are
-//! specified in `specs/architecture/entity-framework.md`.
+//! [`obolargus-cli`](https://github.com/LiorNevo/obolargus-cli). It owns the
+//! domain model, bitemporal facts, market-data load/calendars, document
+//! imports, the automation engine, BX Wealth corpus handling, the Morpheus
+//! agent domain, and the data-dictionary projection. Design notes live in
+//! `specs/architecture/entity-framework.md`.
 
 /// Precise decimal parsing for monetary values (no floating point).
 pub mod automation;
 pub mod data_dictionary;
-pub mod decimal;
 
 /// The high-level financial domain model (see `specs/015-database-uml-domains/spec.md`).
 pub mod domain;
@@ -52,11 +53,40 @@ pub mod bin_helpers;
 // fixture's runtime cost is negligible.
 //
 // The module is `pub` so that external integration tests under
-// `tests/` can reach it via `obolargus_core::common::*`. The body
-// is gated by `#[cfg(test)]` so it is not compiled into the release
-// build.
+// `tests/` can reach it via `obolargus_core::common::*`. Integration
+// tests are separate crates, so they cannot see `#[cfg(test)]` items;
+// most helpers are therefore compiled in release too. Treat this
+// module as test-support-only: production code must not use it.
 #[allow(clippy::duplicate_mod)]
 pub mod common;
+
+/// Curated imports for consumers of the core domain API.
+///
+/// This is additive: the module paths remain the stable public surface, and
+/// new code should prefer this prelude for the high-traffic types.
+pub mod prelude {
+    pub use crate::VERSION;
+    pub use crate::automation::error::AutomationError;
+    pub use crate::automation::flow::FlowDocument;
+    pub use crate::bx_wealth::error::BxWealthError;
+    pub use crate::data_dictionary::error::DataDictionaryError;
+    pub use crate::domain::DomainError;
+    pub use crate::domain::asset::Asset;
+    pub use crate::domain::event::Event;
+    pub use crate::domain::id::{
+        AssetId, EventId, IdentifierId, IssuerId, PortfolioId, ReferenceDataId, RuleId,
+    };
+    pub use crate::domain::issuer::Issuer;
+    pub use crate::domain::portfolio::Portfolio;
+    pub use crate::domain::position::Position;
+    pub use crate::domain::rule::Rule;
+    pub use crate::imports::error::ImportError;
+    pub use crate::market_data::{
+        DataDomain, DataSourceRegistry, MarketDataProvider, MarketDataProviderError,
+    };
+    pub use crate::morpheus::error::MorpheusError;
+    pub use crate::temporal::error::TemporalError;
+}
 
 /// The crate version, taken from `Cargo.toml` at compile time.
 ///

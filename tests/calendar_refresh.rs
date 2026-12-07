@@ -17,11 +17,11 @@ use obolargus_core::market_data::calendar::{
     current_session_candidate, latest_completed_session, seed_bundled_calendars,
 };
 use obolargus_core::market_data::error::MarketDataProviderError;
+use obolargus_core::market_data::provider::MarketDataProvider;
 use obolargus_core::market_data::refresh::{
     RefreshConfig, run_refresh, run_refresh_including_current,
 };
 use obolargus_core::market_data::registry::DataSourceRegistry;
-use obolargus_core::market_data::trait_::MarketDataProvider;
 use obolargus_core::market_data::types::{
     HistoricalRange, HistoricalRangeRequest, LatestBar, LatestBarRequest, PriceBar,
     TickerLookupRequest, TickerLookupResult,

@@ -42,12 +42,12 @@ use obolargus_core::market_data::audit::{
 use obolargus_core::market_data::config::DataSourceConfig;
 use obolargus_core::market_data::data_sources::{list_data_sources, upsert_data_source};
 use obolargus_core::market_data::error::MarketDataProviderError;
+use obolargus_core::market_data::provider::MarketDataProvider;
 use obolargus_core::market_data::reconcile::{
     ReconcileConfig, ReconciliationPolicy, run_reconcile,
 };
 use obolargus_core::market_data::refresh::{RefreshConfig, run_refresh};
 use obolargus_core::market_data::registry::DataSourceRegistry;
-use obolargus_core::market_data::trait_::MarketDataProvider;
 use obolargus_core::market_data::types::{
     HistoricalRange, HistoricalRangeRequest, LatestBar, LatestBarRequest, PriceBar,
     TickerLookupRequest, TickerLookupResult, TypedIdentifier,

@@ -1737,7 +1737,7 @@ mod tests {
     use async_trait::async_trait;
     use rust_decimal::Decimal;
 
-    use crate::market_data::trait_::MarketDataProvider;
+    use crate::market_data::provider::MarketDataProvider;
     use crate::market_data::types::{
         HistoricalRange, HistoricalRangeRequest, LatestBar, LatestBarRequest, TickerLookupHit,
         TickerLookupRequest, TickerLookupResult,

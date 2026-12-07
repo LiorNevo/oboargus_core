@@ -191,7 +191,7 @@ mod tests {
 
     /// A provider behind a trait object exposes the same accessors.
     #[test]
-    fn accessors_are_reachable_through_a_trait_object() {
+    fn accessors_are_reachable_through_a_providerobject() {
         let provider: Box<dyn MarketDataProvider + Send + Sync> = Box::new(Tiny);
         assert_eq!(provider.source_id(), "tiny");
         assert_eq!(provider.display_name(), "Tiny Provider");

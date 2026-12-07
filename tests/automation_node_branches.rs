@@ -12,7 +12,10 @@ use obolargus_core::automation::flow::document::{
 };
 use obolargus_core::automation::nodes::change::ChangeNode;
 use obolargus_core::automation::nodes::data_load_range::DataLoadRangeNode;
+use obolargus_core::automation::nodes::delay::DelayNode;
+use obolargus_core::automation::nodes::notification::NotificationNode;
 use obolargus_core::automation::nodes::switch::SwitchNode;
+use obolargus_core::automation::nodes::transform::TransformNode;
 use obolargus_core::automation::nodes::{
     NodeCategory, NodeContext, NodeOutput, NoopLogger, NoopSecrets, WorkflowNode,
 };
@@ -286,8 +289,7 @@ async fn switch_node_covers_every_operator_and_comparison() {
             { "operator": "gte", "value": "alpha", "output": "gte" },
             { "operator": "contains", "value": "lph", "output": "contains-string" },
             { "operator": "regex", "value": "^al.*a$", "output": "regex" },
-            { "operator": "is_not_null", "output": "not-null" },
-            { "operator": "unknown", "value": "alpha", "output": "unknown" }
+            { "operator": "is_not_null", "output": "not-null" }
         ]
     });
     let output = execute(&node, &fixture, config, message)
@@ -306,7 +308,6 @@ async fn switch_node_covers_every_operator_and_comparison() {
     ] {
         assert!(output.messages.contains_key(port), "missing {port}");
     }
-    assert!(!output.messages.contains_key("unknown"));
 
     let number_config = json!({
         "property": { "kind": "expression", "expression": "inputs.symbol" },
@@ -481,6 +482,99 @@ async fn switch_node_reports_configuration_and_expression_errors() {
     .await
     .expect_err("invalid path");
     assert_eq!(error.code, "expression.parse_error");
+}
+
+#[tokio::test]
+async fn delay_node_covers_modes_and_rejects_bad_config() {
+    let fixture = Fixture::new();
+    let node = DelayNode;
+    let message = json!({ "payload": { "n": 1 } });
+    for config in [
+        json!({ "mode": "delay", "seconds": 0 }),
+        json!({ "mode": "rate_limit", "rate": 10_000 }),
+    ] {
+        let output = execute(&node, &fixture, config, message.clone())
+            .await
+            .expect("delay output");
+        assert_eq!(output.messages["out"][0], message);
+    }
+    let error = execute(&node, &fixture, json!({ "seconds": "soon" }), message)
+        .await
+        .expect_err("bad config");
+    assert_eq!(error.code, "node.config_invalid");
+}
+
+#[tokio::test]
+async fn transform_node_covers_passthrough_mapping_and_expression() {
+    let fixture = Fixture::new();
+    let node = TransformNode;
+
+    let output = execute(&node, &fixture, json!({}), json!({ "payload": { "a": 1 } }))
+        .await
+        .expect("passthrough");
+    assert_eq!(output.messages["out"][0]["payload"], json!({ "a": 1 }));
+
+    let output = execute(
+        &node,
+        &fixture,
+        json!({ "mapping": { "answer": 42, "nested": { "ok": true } } }),
+        json!({ "payload": {} }),
+    )
+    .await
+    .expect("mapping");
+    assert_eq!(
+        output.messages["out"][0]["payload"],
+        json!({ "answer": 42, "nested": { "ok": true } })
+    );
+
+    let output = execute(
+        &node,
+        &fixture,
+        json!({ "expression": { "kind": "literal", "value": "x" } }),
+        json!({ "payload": {} }),
+    )
+    .await
+    .expect("expression");
+    assert_eq!(output.messages["out"][0]["payload"], json!("x"));
+}
+
+#[tokio::test]
+async fn notification_node_passes_message_and_rejects_bad_config() {
+    let fixture = Fixture::new();
+    let node = NotificationNode;
+    let message = json!({ "payload": { "n": 2 } });
+
+    let output = execute(
+        &node,
+        &fixture,
+        json!({ "message": "hello", "level": "notice" }),
+        message.clone(),
+    )
+    .await
+    .expect("notification");
+    assert_eq!(output.messages["out"][0], message);
+
+    let error = execute(&node, &fixture, json!({ "level": 42 }), message)
+        .await
+        .expect_err("bad config");
+    assert_eq!(error.code, "node.config_invalid");
+}
+
+#[tokio::test]
+async fn switch_node_rejects_unknown_operators() {
+    let fixture = Fixture::new();
+    let error = execute(
+        &SwitchNode,
+        &fixture,
+        json!({
+            "property": { "kind": "literal", "value": 1 },
+            "rules": [{ "operator": "bogus", "value": 1, "output": "out" }]
+        }),
+        json!({}),
+    )
+    .await
+    .expect_err("unknown operator");
+    assert_eq!(error.code, "node.config_invalid");
 }
 
 #[tokio::test]

@@ -7,8 +7,8 @@ building the workspace, and so compatibility changes are reviewable.
 Never edit either file by hand. Regenerate them with:
 
 ```bash
-scripts/schema.sh --update
-scripts/schema.sh --update-baseline
+../../scripts/schema.sh --update
+../../scripts/schema.sh --update-baseline
 ```
 
 `--update` rebuilds `system-data-dictionary.json` from
@@ -16,5 +16,5 @@ scripts/schema.sh --update-baseline
 promotes the current artifact to `baseline.json` after a deliberate
 `x-obolargus-schema-version` bump.
 
-`scripts/schema.sh --check` verifies the committed artifact matches a fresh
+`../../scripts/schema.sh --check` verifies the committed artifact matches a fresh
 export and names the first differing definition when it does not.

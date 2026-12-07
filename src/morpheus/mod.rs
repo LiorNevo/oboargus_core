@@ -1,4 +1,4 @@
-//! Morpheus agent domain: conversations, turns, approvals, tools, and vision.
+//! Morpheus agent domain: conversations, turns, approvals, tools, and surfaces.
 //!
 //! See `specs/032-morpheus-agent-chat/`. HTTP handlers and the durable engine
 //! live in `obolargus_server`; this module owns records, SQL, prompt assembly,
@@ -30,5 +30,3 @@ pub mod title;
 pub mod tools;
 /// Token estimation and provider usage.
 pub mod usage;
-/// Screen-observation validation.
-pub mod vision;

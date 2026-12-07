@@ -1258,7 +1258,7 @@ mod tests {
         id: &str,
         priority: i32,
         hits: Vec<TickerLookupHit>,
-    ) -> Arc<dyn crate::market_data::trait_::MarketDataProvider + Send + Sync> {
+    ) -> Arc<dyn crate::market_data::provider::MarketDataProvider + Send + Sync> {
         let mut mock = MockMarketDataProvider::new(id, &["TICKER"], priority);
         mock.lookup.insert(
             "apple".to_string(),
@@ -1271,7 +1271,7 @@ mod tests {
     }
 
     fn snapshot(
-        providers: Vec<Arc<dyn crate::market_data::trait_::MarketDataProvider + Send + Sync>>,
+        providers: Vec<Arc<dyn crate::market_data::provider::MarketDataProvider + Send + Sync>>,
     ) -> RegistrySnapshot {
         DataSourceRegistry::new(providers)
             .expect("registry")
@@ -1580,7 +1580,7 @@ mod tests {
         id: &str,
         priority: i32,
         error: MarketDataProviderError,
-    ) -> Arc<dyn crate::market_data::trait_::MarketDataProvider + Send + Sync> {
+    ) -> Arc<dyn crate::market_data::provider::MarketDataProvider + Send + Sync> {
         let mut mock = MockMarketDataProvider::new(id, &["TICKER"], priority);
         mock.lookup.insert("apple".to_string(), Err(error));
         Arc::new(mock)

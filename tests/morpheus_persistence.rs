@@ -462,10 +462,10 @@ async fn every_persistence_operation_round_trips() {
     );
 
     let action_id = Uuid::new_v4();
-    let approval = persistence::create_approval(&pool, turn.id, "tool", action_id, "hash", 60)
+    let approval = persistence::create_approval(&pool, turn.id, "tool", action_id, "hash", 60, 10)
         .await
         .expect("approval");
-    let same = persistence::create_approval(&pool, turn.id, "tool", action_id, "other", 60)
+    let same = persistence::create_approval(&pool, turn.id, "tool", action_id, "other", 60, 10)
         .await
         .expect("idempotent approval");
     assert_eq!(same.id, approval.id);
@@ -542,7 +542,7 @@ async fn every_persistence_operation_round_trips() {
 
     let second_action = Uuid::new_v4();
     let second_approval =
-        persistence::create_approval(&pool, turn.id, "ui_action", second_action, "hash2", 60)
+        persistence::create_approval(&pool, turn.id, "ui_action", second_action, "hash2", 60, 10)
             .await
             .expect("second approval");
     persistence::approve_pending_turn_approvals(&pool, turn.id, "turn")
@@ -558,7 +558,7 @@ async fn every_persistence_operation_round_trips() {
 
     let expired_action = Uuid::new_v4();
     let expired_approval =
-        persistence::create_approval(&pool, turn.id, "ui_action", expired_action, "hash3", 0)
+        persistence::create_approval(&pool, turn.id, "ui_action", expired_action, "hash3", 0, 10)
             .await
             .expect("expired approval");
     let expired_turns = persistence::expire_overdue_approvals(&pool)

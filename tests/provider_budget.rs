@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use obolargus_core::market_data::error::MarketDataProviderError;
+use obolargus_core::market_data::provider::MarketDataProvider;
 use obolargus_core::market_data::registry::{DataSourceRegistry, ProviderBudget, RETRY_AFTER_CAP};
-use obolargus_core::market_data::trait_::MarketDataProvider;
 use obolargus_core::market_data::types::{
     HistoricalRange, HistoricalRangeRequest, LatestBar, LatestBarRequest, PriceBar,
     TickerLookupRequest, TickerLookupResult, TypedIdentifier,

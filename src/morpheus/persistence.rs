@@ -1033,9 +1033,25 @@ pub async fn create_approval(
     action_id: Uuid,
     context_hash: &str,
     expires_in_seconds: u64,
+    max_pending: u32,
 ) -> Result<ApprovalRecord, MorpheusError> {
     if let Some(existing) = get_approval_for_action(pool, action_kind, action_id).await? {
         return Ok(existing);
+    }
+    if max_pending > 0 {
+        let pending: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM morpheus_approval_requests \
+             WHERE turn_id = $1 AND status = 'pending'",
+        )
+        .bind(turn_id)
+        .fetch_one(pool)
+        .await
+        .map_err(db)?;
+        if pending >= max_pending as i64 {
+            return Err(MorpheusError::Conflict(
+                "too many pending approvals for this turn".to_string(),
+            ));
+        }
     }
     sqlx::query_as::<_, ApprovalRecord>(
         "INSERT INTO morpheus_approval_requests \

@@ -12,8 +12,8 @@ use obolargus_core::market_data::load_range::{
     IdentifierRangeLoadConfig, run_identifier_range_load,
     run_identifier_range_load_with_group_cancellable,
 };
+use obolargus_core::market_data::provider::MarketDataProvider;
 use obolargus_core::market_data::registry::DataSourceRegistry;
-use obolargus_core::market_data::trait_::MarketDataProvider;
 use obolargus_core::market_data::types::{
     HistoricalRange, HistoricalRangeRequest, LatestBar, LatestBarRequest, TickerLookupRequest,
     TickerLookupResult, TypedIdentifier,

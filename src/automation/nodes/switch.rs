@@ -72,6 +72,9 @@ impl WorkflowNode for SwitchNode {
     async fn execute(&self, ctx: NodeContext<'_>) -> Result<NodeOutput, NodeExecutionError> {
         let config: SwitchConfig = serde_json::from_value(ctx.config.clone())
             .map_err(|error| NodeExecutionError::new("node.config_invalid", error.to_string()))?;
+        for rule in &config.rules {
+            validate_operator(&rule.operator)?;
+        }
         let subject = match &config.property {
             Value::String(path) => {
                 crate::automation::expression::eval_str(path, &ctx.expression_context())
@@ -95,6 +98,30 @@ impl WorkflowNode for SwitchNode {
             output.push(port, ctx.msg.clone());
         }
         Ok(output)
+    }
+}
+
+const OPERATORS: &[&str] = &[
+    "eq",
+    "neq",
+    "lt",
+    "lte",
+    "gt",
+    "gte",
+    "contains",
+    "regex",
+    "is_null",
+    "is_not_null",
+];
+
+fn validate_operator(operator: &str) -> Result<(), NodeExecutionError> {
+    if OPERATORS.contains(&operator) {
+        Ok(())
+    } else {
+        Err(NodeExecutionError::new(
+            "node.config_invalid",
+            format!("unknown switch operator '{operator}'"),
+        ))
     }
 }
 

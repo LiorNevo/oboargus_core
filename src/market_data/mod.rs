@@ -1,6 +1,6 @@
 //! Source-agnostic market data interface for obolargus.
 //!
-//! Implements US1..US5 of `specs/017-yahoo-data-source/spec.md`. The `trait_`
+//! Implements US1..US5 of `specs/017-yahoo-data-source/spec.md`. The `provider`
 //! module exposes the `MarketDataProvider` trait; `registry` is the
 //! consumer-facing façade that walks configured providers; `refresh`,
 //! `reconcile`, and `audit` are the operational entry points. `load` is the
@@ -27,11 +27,11 @@ pub mod identifier_mapping;
 pub mod identifier_search;
 pub mod load;
 pub mod load_range;
+pub mod provider;
 pub mod reconcile;
 pub mod refresh;
 pub mod registry;
 pub mod source_state;
-pub mod trait_;
 pub mod types;
 
 pub use audit::{
@@ -51,13 +51,13 @@ pub use load_range::{
     DateLoadSummary, IdentifierRangeLoadConfig, IdentifierRangeLoadReport, MAX_CONCURRENCY,
     RangeLoadTotals, run_identifier_range_load,
 };
+pub use provider::MarketDataProvider;
 pub use reconcile::{ReconcileConfig, ReconcileSummary, ReconciliationPolicy, run_reconcile};
 pub use refresh::{RefreshConfig, RefreshSummary, run_refresh};
 pub use registry::{
     DataSourceRegistry, ProviderBudget, RegistrySnapshot, SourceCatalogEntry, SourceDescriptor,
 };
 pub use source_state::{SourceStateChange, SourceStateChangeResult, set_source_enabled};
-pub use trait_::MarketDataProvider;
 pub use types::{
     HistoricalRange, HistoricalRangeRequest, LatestBar, LatestBarRequest, PriceBar,
     TickerLookupHit, TickerLookupRequest, TickerLookupResult, TypedIdentifier,

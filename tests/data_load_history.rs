@@ -33,9 +33,9 @@ use obolargus_core::market_data::load::{DataSourceLoadCounters, RunStatus};
 use obolargus_core::market_data::load_range::{
     IdentifierRangeLoadConfig, run_identifier_range_load_with_group,
 };
+use obolargus_core::market_data::provider::MarketDataProvider;
 use obolargus_core::market_data::registry::DataSourceRegistry;
 use obolargus_core::market_data::source_state::set_source_enabled;
-use obolargus_core::market_data::trait_::MarketDataProvider;
 use obolargus_core::market_data::types::{
     HistoricalRange, HistoricalRangeRequest, LatestBar, LatestBarRequest, TickerLookupRequest,
     TickerLookupResult,

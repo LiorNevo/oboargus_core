@@ -2,7 +2,7 @@
 
 Operational rules for contributors and AI agents working in this crate.
 
-## Conventions (from `.specify/memory/constitution.md`)
+## Conventions (from `../.specify/memory/constitution.md`)
 
 - No `unsafe`, no `unwrap`, no `panic` in production code — use `Result`.
 - Money MUST use `rust_decimal`; never `f32`/`f64`.
@@ -27,11 +27,11 @@ Operational rules for contributors and AI agents working in this crate.
 ## Notes
 
 - Keep this crate dependency-light: it is depended on by server and cli.
-- Shared behaviors must respect `specs/001-boilerplate-submodules/contracts/`.
+- Shared behaviors must respect `../specs/001-boilerplate-submodules/contracts/`.
 - The system data dictionary lives in `src/data_dictionary/`. Its source of
   truth is `domain::model_description()` plus `temporal::catalog::fact_catalog()`;
   never add a parallel catalog. After a deliberate model change, run
-  `scripts/schema.sh --update` and commit
+  `../scripts/schema.sh --update` and commit
   `schema/system-data-dictionary.json`. Promote the baseline only after a
   deliberate `x-obolargus-schema-version` bump.
 

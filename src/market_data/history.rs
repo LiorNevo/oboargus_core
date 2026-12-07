@@ -752,11 +752,13 @@ fn child_status(row: &LoadRunRow) -> &'static str {
 
 fn status_from_str(status: &str) -> RunStatus {
     match status {
+        "complete" => RunStatus::Complete,
         "partial" => RunStatus::Partial,
         "failed" => RunStatus::Failed,
         "cancelled" => RunStatus::Cancelled,
         "interrupted" => RunStatus::Interrupted,
-        _ => RunStatus::Complete,
+        // Unknown/corrupt persisted state must not read as success.
+        _ => RunStatus::Failed,
     }
 }
 
@@ -1265,7 +1267,7 @@ mod tests {
         assert_eq!(status_from_str("complete"), RunStatus::Complete);
         assert_eq!(status_from_str("cancelled"), RunStatus::Cancelled);
         assert_eq!(status_from_str("interrupted"), RunStatus::Interrupted);
-        assert_eq!(status_from_str("anything-else"), RunStatus::Complete);
+        assert_eq!(status_from_str("anything-else"), RunStatus::Failed);
     }
 
     #[test]

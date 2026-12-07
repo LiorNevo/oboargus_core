@@ -18,8 +18,8 @@ use obolargus_core::market_data::load::{IdentifierLoadConfig, LoadOutcome, run_i
 use obolargus_core::market_data::load_range::{
     IdentifierRangeLoadConfig, run_identifier_range_load,
 };
+use obolargus_core::market_data::provider::MarketDataProvider;
 use obolargus_core::market_data::registry::DataSourceRegistry;
-use obolargus_core::market_data::trait_::MarketDataProvider;
 use obolargus_core::market_data::types::{
     HistoricalRange, HistoricalRangeRequest, LatestBar, LatestBarRequest, PriceBar,
     TickerLookupRequest, TickerLookupResult, TypedIdentifier,

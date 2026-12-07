@@ -16,8 +16,8 @@ use obolargus_core::domain::id::AssetId;
 use obolargus_core::market_data::calendar::{seed_bundled_calendars, session_state};
 use obolargus_core::market_data::error::MarketDataProviderError;
 use obolargus_core::market_data::history_load::{HistoryLoadConfig, run_asset_history_load};
+use obolargus_core::market_data::provider::MarketDataProvider;
 use obolargus_core::market_data::registry::DataSourceRegistry;
-use obolargus_core::market_data::trait_::MarketDataProvider;
 use obolargus_core::market_data::types::{
     HistoricalRange, HistoricalRangeRequest, LatestBar, LatestBarRequest, PriceBar,
     TickerLookupRequest, TickerLookupResult,
