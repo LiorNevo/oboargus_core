@@ -135,13 +135,7 @@ fn summarize_arguments(tool_id: &str, arguments: &Value) -> String {
     };
     match tool_id {
         "assets.search" => format!("query: {}", pick("query")),
-        "market_data.lookup" | "market_data.series" => {
-            format!(
-                "identifier: {}, range: {}",
-                pick("identifier"),
-                pick("range")
-            )
-        }
+        "market_data.lookup" => format!("identifier: {}", pick("identifier")),
         "data_load.history" => {
             let mut parts = vec![format!("limit: {}", pick("limit"))];
             for key in ["domain", "source", "status", "entry_type", "from", "to"] {
@@ -153,11 +147,6 @@ fn summarize_arguments(tool_id: &str, arguments: &Value) -> String {
             parts.join(", ")
         }
         "market_data.load" => format!("identifier: {}, date: {}", pick("identifier"), pick("date")),
-        "temporal.fact.append" => format!(
-            "fact: {}, valid time: {}",
-            pick("fact_id"),
-            pick("valid_time")
-        ),
         _ => "action requested".to_string(),
     }
 }
@@ -195,10 +184,23 @@ fn default_specs() -> Vec<ToolSpec> {
             risk: ToolRisk::Read,
             parameters: closed(
                 json!({
-                    "identifier": { "type": "string", "minLength": 1, "maxLength": 64 },
-                    "range": { "type": "string", "enum": ["1d", "5d", "1mo", "3mo", "1y"] }
+                    "identifier": { "type": "string", "minLength": 1, "maxLength": 64 }
                 }),
                 vec!["identifier"],
+            ),
+        },
+        ToolSpec {
+            id: "market_data.load",
+            version: 1,
+            display_name: "Load market data",
+            description: "Load prices for one instrument and date.",
+            risk: ToolRisk::Write,
+            parameters: closed(
+                json!({
+                    "identifier": { "type": "string", "minLength": 1, "maxLength": 64 },
+                    "date": { "type": "string", "format": "date" }
+                }),
+                vec!["identifier", "date"],
             ),
         },
         ToolSpec {
@@ -291,7 +293,7 @@ mod tests {
         let spec = catalog.get("assets.search").expect("tool");
         assert_eq!(spec.spec_hash(), spec.spec_hash());
         assert!(catalog.get("nope").is_none());
-        assert_eq!(catalog.specs().len(), 3);
+        assert_eq!(catalog.specs().len(), 4);
     }
 
     #[test]
@@ -304,7 +306,7 @@ mod tests {
         let lookup = catalog.get("market_data.lookup").expect("lookup");
         assert_eq!(
             lookup.summarize(&json!({"identifier": "TICKER:AAPL", "range": "5d"})),
-            "identifier: TICKER:AAPL, range: 5d"
+            "identifier: TICKER:AAPL"
         );
 
         let history = catalog.get("data_load.history").expect("history");
@@ -322,6 +324,12 @@ mod tests {
              entry_type: load_run, from: 2026-01-01, to: 2026-01-02"
         );
         assert_eq!(history.summarize(&json!({})), "limit: ");
+
+        let load = catalog.get("market_data.load").expect("load");
+        assert_eq!(
+            load.summarize(&json!({"identifier": "AAPL", "date": "2026-01-02"})),
+            "identifier: AAPL, date: 2026-01-02"
+        );
 
         let custom = ToolSpec {
             id: "custom.tool",

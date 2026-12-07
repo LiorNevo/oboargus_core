@@ -8,7 +8,7 @@
 //! agent domain, and the data-dictionary projection. Design notes live in
 //! `specs/architecture/entity-framework.md`.
 
-/// Precise decimal parsing for monetary values (no floating point).
+/// Low-code automation engine (spec 030).
 pub mod automation;
 pub mod data_dictionary;
 
@@ -93,12 +93,3 @@ pub mod prelude {
 /// Kept as a stable constant so generated documentation and health checks
 /// report the exact runtime version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-// No re-export needed: each test target (lib test + each integration
-// test binary under `tests/`) sees the `common` module via its own
-// `#[path = "..."] mod common;` inclusion. The per-entity unit
-// tests under `src/domain/<x>/tests.rs` and the integration test
-// `tests/seed.rs` each declare `mod common;` locally, which is the
-// standard cargo pattern. We accept the `clippy::duplicate_mod`
-// warning at the `pub mod common;` declaration below because the
-// duplication is by design.
