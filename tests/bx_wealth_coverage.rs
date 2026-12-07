@@ -1,6 +1,7 @@
 //! Coverage-oriented BX Wealth corpus, staging, and package tests.
 
 use std::fs;
+use std::io::Write;
 
 use chrono::NaiveDate;
 use obolargus_core::bx_wealth::classify::{
@@ -552,6 +553,37 @@ async fn a_reissued_document_is_flagged_without_mutating_the_prior_dataset() {
     .await
     .unwrap();
     assert_eq!(new_status, "exception");
+}
+
+#[tokio::test]
+async fn a_changed_report_in_the_corpus_is_flagged_as_reissued() {
+    let _guard = LOCK.lock().await;
+    let Some(pool) = pool().await else { return };
+    let owner = format!("bx-reissue-import-{}", Uuid::new_v4());
+    let root = temp_root("reissue-import");
+    let fixture = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/bx_wealth/sample.pdf");
+    let target = root.join("02-25-26 BREP X - Distribution.pdf");
+    fs::copy(&fixture, &target).unwrap();
+
+    import_corpus(&pool, &owner, &root).await.unwrap();
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&target)
+        .unwrap()
+        .write_all(b"\n%reissued\n")
+        .unwrap();
+    let second = import_corpus(&pool, &owner, &root).await.unwrap();
+
+    let kind: String = sqlx::query_scalar(
+        "SELECT kind FROM bx_exceptions WHERE dataset_id = $1 AND kind = 'reissue'",
+    )
+    .bind(second.dataset_id)
+    .fetch_one(&pool)
+    .await
+    .expect("reissue exception");
+    assert_eq!(kind, "reissue");
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

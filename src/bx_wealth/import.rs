@@ -769,7 +769,7 @@ async fn compute_totals(
 
 fn report_key(file: &CorpusFile, classification: &Classification) -> String {
     format!(
-        "{}:{}:{}:{}",
+        "{}:{}:{}:{}:{}",
         classification.family.as_str(),
         classification.fund_code.as_deref().unwrap_or("portfolio"),
         classification
@@ -777,7 +777,11 @@ fn report_key(file: &CorpusFile, classification: &Classification) -> String {
             .map(|date| date.to_string())
             .or_else(|| classification.tax_year.map(|year| year.to_string()))
             .unwrap_or_else(|| "undated".to_string()),
-        file.sha256.chars().take(8).collect::<String>()
+        classification
+            .jurisdiction
+            .as_deref()
+            .unwrap_or("portfolio"),
+        file.original_filename
     )
 }
 
