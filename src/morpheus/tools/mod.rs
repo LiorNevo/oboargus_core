@@ -35,7 +35,7 @@ impl ToolSpec {
         hasher.update(self.id.as_bytes());
         hasher.update(self.version.to_string().as_bytes());
         hasher.update(self.parameters.to_string().as_bytes());
-        format!("{:x}", hasher.finalize())
+        hex::encode(hasher.finalize())
     }
 
     /// Redacted, one-line argument summary for approval and audit.
@@ -94,7 +94,7 @@ impl ToolCatalog {
             hasher.update(id.as_bytes());
             hasher.update(hash.as_bytes());
         }
-        format!("sha256:{:x}", hasher.finalize())
+        format!("sha256:{}", hex::encode(hasher.finalize()))
     }
 
     /// Validates arguments and returns the tool spec.

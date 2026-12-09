@@ -36,7 +36,7 @@ futures = "0.3.34"
 tracing.workspace = true
 utoipa = { workspace = true, optional = true }
 schemars = "1.2.3"
-jsonschema = "0.63.2"
+jsonschema = "0.65.0"
 regex = "1.13.2"
 tokio-util = "0.7.20"
 cron = "0.17.0"
@@ -55,7 +55,7 @@ openapi = ["dep:utoipa"]
 # release build.
 [dev-dependencies]
 async-trait = "0.1.92"
-jsonschema = "0.63.2"
+jsonschema = "0.65.0"
 chrono.workspace = true
 rust_decimal.workspace = true
 serde_json.workspace = true
