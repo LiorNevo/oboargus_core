@@ -165,6 +165,10 @@ pub async fn apply_package(
         applied += 1;
     }
 
+    crate::bx_wealth::temporal_backfill::project_bx_temporal(pool)
+        .await
+        .map_err(|error| BxWealthError::StorageFailure(error.to_string()))?;
+
     sqlx::query("UPDATE bx_migration_sets SET status = 'applied', applied_at = $2 WHERE id = $1")
         .bind(migration_set_id)
         .bind(Utc::now())

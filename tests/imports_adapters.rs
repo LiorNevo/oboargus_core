@@ -53,6 +53,7 @@ fn adapter_descriptors_are_stable() {
     let registry = AdapterRegistry::built_in();
     let ids: Vec<String> = registry.descriptors().into_iter().map(|d| d.id).collect();
     assert!(ids.contains(&"bx_wealth".to_string()));
+    assert!(ids.contains(&"investment_breakdown".to_string()));
     assert!(ids.contains(&"schwab".to_string()));
     assert!(ids.contains(&"td_bank".to_string()));
     assert!(ids.contains(&"w2".to_string()));

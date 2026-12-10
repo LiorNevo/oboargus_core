@@ -471,6 +471,17 @@ fn emit_assets(sql: &mut String, records: &[StagedRecord]) {
             sql_literal::text(kind),
             fund_id,
         );
+        if kind == "bx_units" {
+            let _ = writeln!(
+                sql,
+                "INSERT INTO asset_identifiers (id, asset_id, scheme, value) \
+                 VALUES ({}, {}, 'TICKER:XNYS', 'BX') ON CONFLICT DO NOTHING;",
+                sql_literal::uuid(
+                    BxId::from_natural_key("asset-identifier:bx-units:ticker").as_uuid()
+                ),
+                sql_literal::uuid(BxId::from_natural_key(key).as_uuid()),
+            );
+        }
     }
 }
 
@@ -847,8 +858,8 @@ fn emit_bx_equity(
         let portfolio_id = BxId::from_natural_key(text(payload, "portfolio_key")).as_uuid();
         let _ = writeln!(
             sql,
-            "INSERT INTO bx_bx_equity_snapshots (id, dataset_id, owner_id, portfolio_id, as_of_date, units_granted, gross_withheld_for_taxes, net_units, unvested_units, vested_restricted_units, total_awards_settled, value_per_unit, total_value, currency, source_document_id, source_page, natural_key) \
-             VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, 'USD', {}, {}, {}) ON CONFLICT (owner_id, natural_key) DO NOTHING;",
+            "INSERT INTO bx_bx_equity_snapshots (id, dataset_id, owner_id, portfolio_id, as_of_date, units_granted, gross_withheld_for_taxes, net_units, unvested_units, vested_restricted_units, total_awards_settled, value_per_unit, total_value, currency, source_document_id, source_page, natural_key, knowledge_at) \
+             VALUES ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, 'USD', {}, {}, {}, {}) ON CONFLICT (owner_id, natural_key) DO NOTHING;",
             sql_literal::uuid(BxId::from_natural_key(natural_key).as_uuid()),
             sql_literal::uuid(dataset_id),
             sql_literal::text(BX_WEALTH_OWNER_SENTINEL),
@@ -870,6 +881,7 @@ fn emit_bx_equity(
                 .and_then(Value::as_i64)
                 .unwrap_or(1),
             sql_literal::text(natural_key),
+            sql_literal::text(&knowledge_at.to_rfc3339()),
         );
     }
     for record in records

@@ -45,6 +45,13 @@ async fn pool() -> Option<PgPool> {
     .execute(&pool)
     .await
     .ok()?;
+    sqlx::query(
+        "DELETE FROM asset_identifiers
+         WHERE upper(scheme) LIKE 'TICKER%' AND upper(value) = 'BX'",
+    )
+    .execute(&pool)
+    .await
+    .ok()?;
     Some(pool)
 }
 
@@ -218,6 +225,14 @@ async fn synthetic_corpus_imports_approves_and_generates_a_verifiable_package() 
         .expect("apply package");
     assert_eq!(first.skipped, 1);
     assert!(first.applied > 0);
+    let bx_identifier: Option<String> = sqlx::query_scalar(
+        "SELECT value FROM asset_identifiers
+         WHERE scheme = 'TICKER:XNYS' AND value = 'BX'",
+    )
+    .fetch_optional(&pool)
+    .await
+    .expect("BX identifier query");
+    assert_eq!(bx_identifier.as_deref(), Some("BX"));
     let second = apply_package(&pool, &out.join("synthetic-package"), &identity_path)
         .await
         .expect("re-apply package");

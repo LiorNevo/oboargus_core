@@ -77,6 +77,8 @@ pub const TABLES: &[&str] = &[
     "fact_timestamp_values",
     "temporal_facts",
     "market_observations",
+    "position_history",
+    "temporal_backfills",
     "fact_reconciliations",
     "data_source_fact_types",
     "asset_identifiers",
@@ -156,6 +158,8 @@ pub const CHECK_TABLES: &[&str] = &[
     "bx_tax_records",
     "temporal_facts",
     "market_observations",
+    "position_history",
+    "temporal_backfills",
     "rules",
     "portfolio_rules",
     "positions",
@@ -264,11 +268,16 @@ pub async fn run_migrations(pool: &PgPool) -> Result<(), DomainError> {
     }
     let catalog = crate::temporal::catalog::sync_fact_catalog(pool).await;
     let calendars = crate::market_data::calendar::seed::seed_bundled_calendars(pool).await;
+    let backfill = crate::bx_wealth::temporal_backfill::ensure_backfill(pool).await;
     let _ = sqlx::query("SELECT pg_advisory_unlock($1)")
         .bind(MIGRATION_LOCK_KEY)
         .execute(&mut lock_conn)
         .await;
     catalog.map_err(|error| match error {
+        crate::temporal::TemporalError::Infrastructure(inner) => DomainError::Infrastructure(inner),
+        other => DomainError::Validation(other.to_string()),
+    })?;
+    backfill.map_err(|error| match error {
         crate::temporal::TemporalError::Infrastructure(inner) => DomainError::Infrastructure(inner),
         other => DomainError::Validation(other.to_string()),
     })?;

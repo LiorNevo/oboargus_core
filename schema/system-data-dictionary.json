@@ -313,6 +313,8 @@
           ],
           "x-obolargus-known-values": [
             "market_price",
+            "portfolio_value",
+            "portfolio_remaining_capital",
             "name",
             "import.record",
             "gics_sector",
@@ -463,6 +465,8 @@
           ],
           "x-obolargus-known-values": [
             "market_price",
+            "portfolio_value",
+            "portfolio_remaining_capital",
             "name",
             "import.record",
             "gics_sector",
@@ -880,6 +884,66 @@
         "storage_kind": "decimal",
         "subjects": [
           "asset"
+        ],
+        "unit": "USD"
+      }
+    },
+    "FactType.portfolio_remaining_capital": {
+      "additionalProperties": false,
+      "description": "A reported remaining invested capital for a portfolio.",
+      "properties": {
+        "type": {
+          "const": "portfolio_remaining_capital"
+        },
+        "value": {
+          "$ref": "#/$defs/FactValue.decimal"
+        }
+      },
+      "required": [
+        "type",
+        "value"
+      ],
+      "type": "object",
+      "x-obolargus-fact-type": {
+        "aggregation": "last",
+        "display_name": "Portfolio remaining capital",
+        "fact_type": "portfolio_remaining_capital",
+        "interval_seconds": null,
+        "observation_kind": null,
+        "schema_version": 1,
+        "storage_kind": "decimal",
+        "subjects": [
+          "portfolio"
+        ],
+        "unit": "USD"
+      }
+    },
+    "FactType.portfolio_value": {
+      "additionalProperties": false,
+      "description": "A reported total value for a portfolio from a statement.",
+      "properties": {
+        "type": {
+          "const": "portfolio_value"
+        },
+        "value": {
+          "$ref": "#/$defs/FactValue.decimal"
+        }
+      },
+      "required": [
+        "type",
+        "value"
+      ],
+      "type": "object",
+      "x-obolargus-fact-type": {
+        "aggregation": "last",
+        "display_name": "Portfolio value",
+        "fact_type": "portfolio_value",
+        "interval_seconds": null,
+        "observation_kind": null,
+        "schema_version": 1,
+        "storage_kind": "decimal",
+        "subjects": [
+          "portfolio"
         ],
         "unit": "USD"
       }
@@ -1792,6 +1856,8 @@
           ],
           "x-obolargus-known-values": [
             "market_price",
+            "portfolio_value",
+            "portfolio_remaining_capital",
             "name",
             "import.record",
             "gics_sector",

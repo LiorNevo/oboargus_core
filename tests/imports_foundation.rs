@@ -2,12 +2,12 @@
 
 use obolargus_core::bx_wealth::migrations::package;
 use obolargus_core::imports::adapter::AdapterRegistry;
-use obolargus_core::imports::commit::commit_session;
+use obolargus_core::imports::commit::{commit_session, discard_session};
 use obolargus_core::imports::detect::validated_mime;
 use obolargus_core::imports::error::ImportError;
 use obolargus_core::imports::report::get_commit;
 use obolargus_core::imports::review::{decide_document, decide_record, preview};
-use obolargus_core::imports::session::{create_session, list_records, process_session};
+use obolargus_core::imports::session::{create_session, list_files, list_records, process_session};
 use obolargus_core::imports::storage::{StorageConfig, read_upload, store_upload};
 use sqlx::PgPool;
 
@@ -123,6 +123,64 @@ async fn duplicate_upload_is_reported() {
     assert_eq!(a.status, "stored");
     assert_eq!(b.status, "duplicate");
     assert_eq!(b.duplicate_of, Some(a.file_id));
+    let files = list_files(&pool, "owner-1", second.id).await.unwrap();
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].duplicate_of, Some(a.file_id));
+    assert_eq!(
+        files[0].blocked_by_display_filename.as_deref(),
+        Some("td.csv")
+    );
+    assert_eq!(files[0].blocked_by_session_id, Some(first.id));
+    assert_eq!(
+        files[0].blocked_by_session_status.as_deref(),
+        Some("created")
+    );
+}
+
+#[tokio::test]
+async fn discarded_uploads_do_not_block_reupload() {
+    let _guard = LOCK.lock().await;
+    let Some(pool) = pool().await else { return };
+    let (identity, recipient) = package::keygen();
+    let storage = StorageConfig {
+        recipient,
+        identity,
+        allowed_mime_types: vec!["text/csv".to_string()],
+        ..StorageConfig::default()
+    };
+    let first = create_session(&pool, "owner-1", "upload", None)
+        .await
+        .unwrap();
+    let csv = b"Date,Description,Debit,Credit,Balance\n2026-01-02,Example,10.00,,100.00\n";
+    let a = store_upload(
+        &pool,
+        &storage,
+        "owner-1",
+        first.id,
+        "td.csv",
+        Some("text/csv"),
+        csv,
+    )
+    .await
+    .unwrap();
+    assert_eq!(a.status, "stored");
+    discard_session(&pool, "owner-1", first.id).await.unwrap();
+    let second = create_session(&pool, "owner-1", "upload", None)
+        .await
+        .unwrap();
+    let b = store_upload(
+        &pool,
+        &storage,
+        "owner-1",
+        second.id,
+        "td.csv",
+        Some("text/csv"),
+        csv,
+    )
+    .await
+    .unwrap();
+    assert_eq!(b.status, "stored");
+    assert_eq!(b.duplicate_of, None);
 }
 
 #[tokio::test]

@@ -97,9 +97,12 @@ pub async fn store_upload(
         });
     }
     let duplicate: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM import_files
-         WHERE owner_id = $1 AND sha256 = $2 AND deleted_at IS NULL
-         ORDER BY created_at LIMIT 1",
+        "SELECT f.id FROM import_files f
+         JOIN import_sessions s ON s.id = f.session_id
+         WHERE f.owner_id = $1 AND f.sha256 = $2 AND f.deleted_at IS NULL
+           AND s.status NOT IN ('discarded', 'failed')
+           AND f.status NOT IN ('duplicate', 'failed', 'unsupported', 'deleted')
+         ORDER BY f.created_at LIMIT 1",
     )
     .bind(owner_id)
     .bind(&sha256)
@@ -119,8 +122,8 @@ pub async fn store_upload(
         r#"INSERT INTO import_files
               (id, session_id, owner_id, original_filename, display_filename,
                sha256, size_bytes, detected_mime_type, validated_mime_type,
-               storage_key, status, reason)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11)"#,
+               storage_key, status, reason, duplicate_of)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12)"#,
     )
     .bind(file_id)
     .bind(session_id)
@@ -133,6 +136,7 @@ pub async fn store_upload(
     .bind(&storage_key)
     .bind(status)
     .bind(&reason)
+    .bind(duplicate)
     .execute(&mut *tx)
     .await?;
     if duplicate.is_none() {

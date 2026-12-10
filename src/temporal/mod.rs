@@ -15,6 +15,8 @@ pub mod facts;
 pub mod instant;
 /// Typed market observations (EOD bars, intraday bars, quotes).
 pub mod observations;
+/// As-of quantity and valuation history.
+pub mod positions;
 /// Bitemporal resolution: the single winner-selection rule.
 pub mod resolution;
 /// Operator-facing integrity checks.

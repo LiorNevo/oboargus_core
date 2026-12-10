@@ -123,6 +123,8 @@ const TABLES: &[&str] = &[
     "fact_timestamp_values",
     "temporal_facts",
     "market_observations",
+    "position_history",
+    "temporal_backfills",
     "fact_reconciliations",
     "data_source_fact_types",
     "asset_identifiers",

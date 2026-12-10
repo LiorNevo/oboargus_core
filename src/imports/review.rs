@@ -83,6 +83,32 @@ pub async fn decide_record(
     Ok(())
 }
 
+/// Approve every staged record in a session.
+///
+/// Records the owner already excluded or deferred are left untouched.
+pub async fn approve_all_records(
+    pool: &PgPool,
+    owner_id: &str,
+    session_id: Uuid,
+    reason: &str,
+) -> ImportResult<u64> {
+    if reason.trim().is_empty() {
+        return Err(ImportError::Validation("reason is required".to_string()));
+    }
+    require_session_owner(pool, owner_id, session_id).await?;
+    let changed = sqlx::query(
+        "UPDATE import_records SET status = 'approved', reason = $3
+         WHERE session_id = $1 AND owner_id = $2 AND status = 'staged'",
+    )
+    .bind(session_id)
+    .bind(owner_id)
+    .bind(reason)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(changed)
+}
+
 /// Set a document decision.
 pub async fn decide_document(
     pool: &PgPool,

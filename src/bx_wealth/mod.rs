@@ -19,6 +19,8 @@ pub mod reconcile;
 pub mod report;
 pub mod sql_literal;
 pub mod staging;
+pub mod temporal_backfill;
+pub mod valuation;
 
 pub use error::BxWealthError;
 pub use fund_catalog::{FUNDS, FundDefinition, resolve_fund};

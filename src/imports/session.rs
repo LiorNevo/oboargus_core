@@ -46,6 +46,15 @@ pub struct ImportFile {
     pub detection_confidence: Option<rust_decimal::Decimal>,
     pub status: String,
     pub reason: Option<String>,
+    pub duplicate_of: Option<Uuid>,
+    #[sqlx(default)]
+    pub blocked_by_display_filename: Option<String>,
+    #[sqlx(default)]
+    pub blocked_by_session_id: Option<Uuid>,
+    #[sqlx(default)]
+    pub blocked_by_session_status: Option<String>,
+    #[sqlx(default)]
+    pub blocked_by_created_at: Option<DateTime<Utc>>,
     pub deleted_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
 }
@@ -175,12 +184,19 @@ pub async fn list_files(
     session_id: Uuid,
 ) -> ImportResult<Vec<ImportFile>> {
     Ok(sqlx::query_as::<_, ImportFile>(
-        r#"SELECT id, session_id, owner_id, original_filename, display_filename,
-                  sha256, size_bytes, detected_mime_type, validated_mime_type,
-                  storage_key, detected_adapter_id, detection_confidence, status,
-                  reason, deleted_at, created_at
-           FROM import_files WHERE session_id = $1 AND owner_id = $2
-           ORDER BY created_at"#,
+        r#"SELECT f.id, f.session_id, f.owner_id, f.original_filename, f.display_filename,
+                  f.sha256, f.size_bytes, f.detected_mime_type, f.validated_mime_type,
+                  f.storage_key, f.detected_adapter_id, f.detection_confidence, f.status,
+                  f.reason, f.duplicate_of, f.deleted_at, f.created_at,
+                  b.display_filename AS blocked_by_display_filename,
+                  b.session_id AS blocked_by_session_id,
+                  bs.status AS blocked_by_session_status,
+                  b.created_at AS blocked_by_created_at
+           FROM import_files f
+           LEFT JOIN import_files b ON b.id = f.duplicate_of
+           LEFT JOIN import_sessions bs ON bs.id = b.session_id
+           WHERE f.session_id = $1 AND f.owner_id = $2
+           ORDER BY f.created_at"#,
     )
     .bind(session_id)
     .bind(owner_id)
@@ -614,9 +630,12 @@ pub async fn scan_watched_folder(
         }
         let sha256 = hex::encode(Sha256::digest(&bytes));
         let existing: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM import_files
-             WHERE owner_id = $1 AND sha256 = $2 AND deleted_at IS NULL
-             ORDER BY created_at LIMIT 1",
+            "SELECT f.id FROM import_files f
+             JOIN import_sessions s ON s.id = f.session_id
+             WHERE f.owner_id = $1 AND f.sha256 = $2 AND f.deleted_at IS NULL
+               AND s.status NOT IN ('discarded', 'failed')
+               AND f.status NOT IN ('duplicate', 'failed', 'unsupported', 'deleted')
+             ORDER BY f.created_at LIMIT 1",
         )
         .bind(owner_id)
         .bind(&sha256)
