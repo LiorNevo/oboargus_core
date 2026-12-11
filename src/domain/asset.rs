@@ -1,4 +1,8 @@
-//! Asset: a unit of legal property that can be held in a portfolio.
+//! Asset: a legal instrument — a governing document or book-entry record —
+//! that creates or evidences rights and obligations over an underlying thing,
+//! cash flow, or entity. The asset is the instrument, not the underlying thing.
+//! Documents and terms associated with it are facts about the asset, not
+//! separate entities.
 //!
 //! Implements US2 and FR-001, FR-002, FR-005, FR-017, FR-019 of
 //! `specs/016-implement-domain-model/spec.md`.

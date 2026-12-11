@@ -176,7 +176,7 @@ pub fn model_description() -> ModelDescription {
             },
             EntityDescription {
                 name: "Asset",
-                description: "A unit of legal property that can be held in a portfolio.",
+                description: "A legal instrument (a governing document or book-entry record) that creates or evidences rights over an underlying thing or cash flow; documents and terms associated with it are facts about the asset.",
                 fields: vec![
                     FieldDescription {
                         name: "id",
