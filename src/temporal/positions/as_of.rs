@@ -45,6 +45,8 @@ pub struct AssetPrice {
     pub source_kind: String,
     /// Reporting source.
     pub source: String,
+    /// Adjustment basis (`adjusted`, `unadjusted`, or `none`).
+    pub adjustment: String,
     /// Effective instant.
     pub valid_at: DateTime<Utc>,
     /// Knowledge instant.
@@ -62,8 +64,12 @@ pub struct ValuationComponent {
     pub quantity_as_of: NaiveDate,
     /// Price used.
     pub price: Decimal,
-    /// Price source.
+    /// Price source kind (`market_price` or `nav`).
     pub price_source: String,
+    /// Actual reporting source id.
+    pub price_source_id: String,
+    /// Adjustment basis of the price.
+    pub price_adjustment: String,
     /// Effective date of the price.
     pub price_as_of: NaiveDate,
     /// Knowledge instant of the price.
@@ -141,6 +147,7 @@ struct PriceRow {
     price: Decimal,
     source_kind: String,
     source: String,
+    adjustment: String,
     valid_at: DateTime<Utc>,
     known_at: DateTime<Utc>,
 }
@@ -206,10 +213,10 @@ pub async fn asset_price_at(
 ) -> Result<Option<AssetPrice>, TemporalError> {
     let row: Option<PriceRow> = sqlx::query_as(
         r#"
-        SELECT price, source_kind, source, valid_at, known_at
+        SELECT p.price, p.source_kind, p.source, p.adjustment, p.valid_at, p.known_at
         FROM (
             SELECT v.value AS price, 'nav' AS source_kind, f.source,
-                   f.valid_at, f.known_at, f.id
+                   'none' AS adjustment, f.valid_at, f.known_at, f.id
             FROM temporal_facts f
             JOIN fact_decimal_values v ON v.fact_id = f.id
             WHERE f.subject_kind = 'asset' AND f.subject_id = $1
@@ -218,16 +225,20 @@ pub async fn asset_price_at(
               AND ($3::timestamptz IS NULL OR f.known_at <= $3)
             UNION ALL
             SELECT COALESCE(o.close, o.price) AS price, 'market_price' AS source_kind,
-                   o.source, o.valid_at, o.known_at, o.id
+                   o.source, o.adjustment, o.valid_at, o.known_at, o.id
             FROM market_observations o
             WHERE o.asset_id = $1 AND o.kind = 'eod' AND o.interval_seconds = 0
               AND NOT o.retracted AND COALESCE(o.close, o.price) IS NOT NULL
               AND o.valid_at <= $2
               AND ($3::timestamptz IS NULL OR o.known_at <= $3)
-        ) prices
-        ORDER BY valid_at DESC, known_at DESC,
-                 CASE source_kind WHEN 'market_price' THEN 0 ELSE 1 END,
-                 id DESC
+        ) p
+        LEFT JOIN data_sources ds ON ds.source_id = p.source
+        ORDER BY p.valid_at DESC,
+                 CASE p.source_kind WHEN 'market_price' THEN 0 ELSE 1 END,
+                 COALESCE(ds.priority, 2147483647) ASC,
+                 p.source ASC,
+                 p.known_at DESC,
+                 p.id DESC
         LIMIT 1
         "#,
     )
@@ -240,6 +251,7 @@ pub async fn asset_price_at(
         price: row.price,
         source_kind: row.source_kind,
         source: row.source,
+        adjustment: row.adjustment,
         valid_at: row.valid_at,
         known_at: row.known_at,
     }))
@@ -370,6 +382,8 @@ pub async fn resolved_portfolio_at(
                     quantity_as_of: position.valid_at.date_naive(),
                     price: price.price,
                     price_source: price.source_kind.clone(),
+                    price_source_id: price.source.clone(),
+                    price_adjustment: price.adjustment.clone(),
                     price_as_of: price.valid_at.date_naive(),
                     price_known_at: price.known_at,
                     value,

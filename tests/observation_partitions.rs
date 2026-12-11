@@ -14,6 +14,7 @@ use obolargus_core::temporal::observations::{
 use obolargus_core::temporal::{Adjustment, KnownAt, ValidAt};
 use rust_decimal::Decimal;
 use sqlx::PgPool;
+use uuid::Uuid;
 
 fn date(year: i32, month: u32, day: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(year, month, day).expect("date")
@@ -155,6 +156,63 @@ async fn rows_already_in_the_default_partition_move_into_a_new_month() {
     .await
     .expect("moved row");
     assert_eq!(moved, "market_observations_2042_04");
+
+    guard.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_row_committed_while_creating_the_partition_is_preserved() {
+    let Some((pool, guard)) = tx_pool().await else {
+        return;
+    };
+    seed_temporal_fixture(&pool).await;
+
+    sqlx::query("DROP TABLE IF EXISTS market_observations_2044_04")
+        .execute(&pool)
+        .await
+        .expect("reset partition");
+
+    let id = Uuid::new_v4();
+    let valid_at = ValidAt::midnight_utc(date(2044, 4, 15)).as_datetime();
+    let known_at = KnownAt::midnight_utc(date(2044, 4, 16)).as_datetime();
+
+    // Keep the insert uncommitted while the partition creator starts. The
+    // creator must take the parent lock before copying DEFAULT, otherwise
+    // this row is either lost or the partition creation fails.
+    let mut insert = pool.begin().await.expect("insert transaction");
+    sqlx::query(
+        "INSERT INTO market_observations
+             (id, asset_id, kind, interval_seconds, valid_at, source, known_at,
+              content_hash, close, currency, adjustment)
+         VALUES ($1, $2, 'eod', 0, $3, 'partition-race', $4, 'race', 100,
+                 'USD', 'unadjusted')",
+    )
+    .bind(id)
+    .bind(temporal_ids::ASSET)
+    .bind(valid_at)
+    .bind(known_at)
+    .execute(&mut *insert)
+    .await
+    .expect("insert into default");
+
+    let creator_pool = pool.clone();
+    let creator = tokio::spawn(async move { ensure_month_partition(&creator_pool, 2044, 4).await });
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    insert.commit().await.expect("commit insert");
+
+    creator
+        .await
+        .expect("join partition creator")
+        .expect("create partition over the committed row");
+
+    let table: String = sqlx::query_scalar(
+        "SELECT tableoid::regclass::text FROM market_observations WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .expect("row lookup");
+    assert_eq!(table, "market_observations_2044_04");
 
     guard.cleanup().await;
 }

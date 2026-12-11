@@ -796,6 +796,98 @@ async fn run_reconcile_first_non_empty_picks_the_first_answer() {
     guard.cleanup().await;
 }
 
+/// The policy must follow `(priority, source_id)` walking order, not the
+/// alphabetical key order of the every-source map.
+#[tokio::test]
+async fn run_reconcile_policy_uses_priority_not_source_id_order() {
+    let Some((pool, guard)) = tx_pool().await else {
+        return;
+    };
+
+    let asset_id = seed_asset(&pool, "Reconciled Asset").await;
+    seed_identifier(&pool, asset_id, "TICKER", "AAPL").await;
+
+    // Alphabetically alpha < zeta; priority is the reverse (zeta first).
+    let registry = DataSourceRegistry::new(vec![
+        FixedProvider::ok("alpha", 20, 200),
+        FixedProvider::ok("zeta", 10, 100),
+    ])
+    .expect("registry");
+
+    let first = run_reconcile(
+        &pool,
+        &registry,
+        ReconcileConfig {
+            asset_id,
+            fact_type: "market_price".to_string(),
+            as_of_date: NaiveDate::from_ymd_opt(2026, 1, 2).expect("date"),
+            policy: ReconciliationPolicy::FirstNonEmpty,
+        },
+    )
+    .await
+    .expect("first non-empty");
+    assert_eq!(
+        first.canonical_value["close"], "100",
+        "zeta is walked first"
+    );
+
+    let primary = run_reconcile(
+        &pool,
+        &registry,
+        ReconcileConfig {
+            asset_id,
+            fact_type: "market_price".to_string(),
+            as_of_date: NaiveDate::from_ymd_opt(2026, 1, 2).expect("date"),
+            policy: ReconciliationPolicy::PrimaryWins,
+        },
+    )
+    .await
+    .expect("primary wins");
+    assert_eq!(
+        primary.canonical_value["close"], "200",
+        "alpha is the lowest-priority (primary) source"
+    );
+
+    guard.cleanup().await;
+}
+
+/// A latest bar for another date must not be relabelled as the requested
+/// reconciliation date.
+#[tokio::test]
+async fn run_reconcile_rejects_a_bar_for_another_date() {
+    let Some((pool, guard)) = tx_pool().await else {
+        return;
+    };
+
+    let asset_id = seed_asset(&pool, "Reconciled Asset").await;
+    seed_identifier(&pool, asset_id, "TICKER", "AAPL").await;
+
+    let registry = DataSourceRegistry::new(vec![
+        FixedProvider::ok("a", 10, 100),
+        FixedProvider::ok("b", 20, 200),
+    ])
+    .expect("registry");
+    let error = run_reconcile(
+        &pool,
+        &registry,
+        ReconcileConfig {
+            asset_id,
+            fact_type: "market_price".to_string(),
+            as_of_date: NaiveDate::from_ymd_opt(2026, 1, 3).expect("date"),
+            policy: ReconciliationPolicy::FirstNonEmpty,
+        },
+    )
+    .await
+    .expect_err("the latest bar is dated 2026-01-02");
+
+    assert!(
+        matches!(error, MarketDataProviderError::Validation(ref message) if message.contains("2026-01-03")),
+        "got: {error:?}"
+    );
+
+    guard.cleanup().await;
+}
+
 /// One failing source does not fail the reconciliation: the other source's
 /// answer becomes canonical and the failure is recorded (FR-022).
 #[tokio::test]

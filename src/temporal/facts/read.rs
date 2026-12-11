@@ -65,6 +65,20 @@ pub async fn fact_at(
     fact_type: &str,
     valid_at: ValidAt,
 ) -> Result<Option<FactPoint>, TemporalError> {
+    fact_at_with_source(pool, subject, fact_type, valid_at, None).await
+}
+
+/// The value in force at `valid_at`, optionally pinned to one source.
+///
+/// Without a pin, market prices use the configured source precedence; scalar
+/// facts resolve across sources by transaction time.
+pub async fn fact_at_with_source(
+    pool: &PgPool,
+    subject: FactSubject,
+    fact_type: &str,
+    valid_at: ValidAt,
+    source: Option<&str>,
+) -> Result<Option<FactPoint>, TemporalError> {
     ensure_subject_exists(pool, subject).await?;
     let def = catalog_fact_type(fact_type).ok_or_else(|| TemporalError::UnknownFactType {
         fact_type: fact_type.to_string(),
@@ -77,10 +91,11 @@ pub async fn fact_at(
             def.interval_seconds,
             valid_at,
             None,
+            source,
         )
         .await;
     }
-    resolve_one(pool, subject, fact_type, valid_at, None).await
+    resolve_one(pool, subject, fact_type, valid_at, None, source).await
 }
 
 /// The value as believed at `known_at` about `valid_at`.
@@ -90,6 +105,18 @@ pub async fn fact_as_known(
     fact_type: &str,
     valid_at: ValidAt,
     known_at: KnownAt,
+) -> Result<Option<FactPoint>, TemporalError> {
+    fact_as_known_with_source(pool, subject, fact_type, valid_at, known_at, None).await
+}
+
+/// The value as believed at `known_at`, optionally pinned to one source.
+pub async fn fact_as_known_with_source(
+    pool: &PgPool,
+    subject: FactSubject,
+    fact_type: &str,
+    valid_at: ValidAt,
+    known_at: KnownAt,
+    source: Option<&str>,
 ) -> Result<Option<FactPoint>, TemporalError> {
     ensure_subject_exists(pool, subject).await?;
     let def = catalog_fact_type(fact_type).ok_or_else(|| TemporalError::UnknownFactType {
@@ -103,10 +130,11 @@ pub async fn fact_as_known(
             def.interval_seconds,
             valid_at,
             Some(known_at),
+            source,
         )
         .await;
     }
-    resolve_one(pool, subject, fact_type, valid_at, Some(known_at)).await
+    resolve_one(pool, subject, fact_type, valid_at, Some(known_at), source).await
 }
 
 /// Every revision of one fact, newest knowledge first.
@@ -158,7 +186,22 @@ pub async fn fact_series(
     window: TemporalWindow,
     known_at: Option<KnownAt>,
 ) -> Result<Vec<FactPoint>, TemporalError> {
-    let page = fact_series_page(pool, subject, fact_type, window, known_at, None, 20_000).await?;
+    fact_series_with_source(pool, subject, fact_type, window, known_at, None).await
+}
+
+/// The resolved series over a window, optionally pinned to one source.
+pub async fn fact_series_with_source(
+    pool: &PgPool,
+    subject: FactSubject,
+    fact_type: &str,
+    window: TemporalWindow,
+    known_at: Option<KnownAt>,
+    source: Option<&str>,
+) -> Result<Vec<FactPoint>, TemporalError> {
+    let page = fact_series_page_with_source(
+        pool, subject, fact_type, window, known_at, None, 20_000, source,
+    )
+    .await?;
     Ok(page.points)
 }
 
@@ -171,6 +214,24 @@ pub async fn fact_series_page(
     known_at: Option<KnownAt>,
     after: Option<ValidAt>,
     limit: u32,
+) -> Result<FactSeriesPage, TemporalError> {
+    fact_series_page_with_source(
+        pool, subject, fact_type, window, known_at, after, limit, None,
+    )
+    .await
+}
+
+/// A paginated resolved series, optionally pinned to one source.
+#[allow(clippy::too_many_arguments)]
+pub async fn fact_series_page_with_source(
+    pool: &PgPool,
+    subject: FactSubject,
+    fact_type: &str,
+    window: TemporalWindow,
+    known_at: Option<KnownAt>,
+    after: Option<ValidAt>,
+    limit: u32,
+    source: Option<&str>,
 ) -> Result<FactSeriesPage, TemporalError> {
     ensure_subject_exists(pool, subject).await?;
     let def = catalog_fact_type(fact_type).ok_or_else(|| TemporalError::UnknownFactType {
@@ -186,6 +247,7 @@ pub async fn fact_series_page(
             known_at,
             after,
             limit,
+            source,
         )
         .await;
     }
@@ -198,12 +260,13 @@ pub async fn fact_series_page(
             WHERE subject_kind = $1 AND subject_id = $2 AND fact_type = $3 \
               AND valid_at >= $4 AND valid_at < $5 \
               AND ($6::timestamptz IS NULL OR known_at <= $6) \
+              AND ($7::text IS NULL OR source = $7) \
             ORDER BY valid_at, known_at DESC, id DESC \
          ) resolved \
          WHERE NOT retracted \
-           AND ($7::timestamptz IS NULL OR valid_at > $7) \
+           AND ($8::timestamptz IS NULL OR valid_at > $8) \
          ORDER BY valid_at ASC \
-         LIMIT $8"
+         LIMIT $9"
     )))
     .bind(subject.kind().as_str())
     .bind(subject.id())
@@ -211,6 +274,7 @@ pub async fn fact_series_page(
     .bind(window.from.as_datetime())
     .bind(window.to.as_datetime())
     .bind(known_at.map(|instant| instant.as_datetime()))
+    .bind(source)
     .bind(after.map(|instant| instant.as_datetime()))
     .bind(fetch)
     .fetch_all(pool)
@@ -276,11 +340,13 @@ async fn resolve_one(
     fact_type: &str,
     valid_at: ValidAt,
     known_at: Option<KnownAt>,
+    source: Option<&str>,
 ) -> Result<Option<FactPoint>, TemporalError> {
     let row: Option<FactRow> = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {FACT_COLUMNS} FROM temporal_facts \
          WHERE subject_kind = $1 AND subject_id = $2 AND fact_type = $3 AND valid_at <= $4 \
            AND ($5::timestamptz IS NULL OR known_at <= $5) \
+           AND ($6::text IS NULL OR source = $6) \
          ORDER BY valid_at DESC, known_at DESC, id DESC LIMIT 1"
     )))
     .bind(subject.kind().as_str())
@@ -288,6 +354,7 @@ async fn resolve_one(
     .bind(fact_type)
     .bind(valid_at.as_datetime())
     .bind(known_at.map(|instant| instant.as_datetime()))
+    .bind(source)
     .fetch_optional(pool)
     .await?;
 
@@ -561,6 +628,7 @@ async fn market_price_at(
     interval_seconds: Option<i32>,
     valid_at: ValidAt,
     known_at: Option<KnownAt>,
+    source: Option<&str>,
 ) -> Result<Option<FactPoint>, TemporalError> {
     let FactSubject::Asset(asset_id) = subject else {
         return Err(TemporalError::InvalidSubject {
@@ -570,13 +638,23 @@ async fn market_price_at(
     let kind = kind.unwrap_or("eod");
     let interval = interval_seconds.unwrap_or(0);
 
+    // Precedence when several sources report the same valid instant:
+    // configured priority (`data_sources.priority`, lower wins), then source
+    // id, then the latest transaction time. A caller-supplied source pin
+    // bypasses the policy.
     let row: Option<Observation> = sqlx::query_as(
         r#"
-        SELECT * FROM market_observations
-        WHERE asset_id = $1 AND kind = $2 AND interval_seconds = $3
-          AND valid_at <= $4
-          AND ($5::timestamptz IS NULL OR known_at <= $5)
-        ORDER BY valid_at DESC, known_at DESC, id DESC
+        SELECT o.* FROM market_observations o
+        LEFT JOIN data_sources ds ON ds.source_id = o.source
+        WHERE o.asset_id = $1 AND o.kind = $2 AND o.interval_seconds = $3
+          AND o.valid_at <= $4
+          AND ($5::timestamptz IS NULL OR o.known_at <= $5)
+          AND ($6::text IS NULL OR o.source = $6)
+        ORDER BY o.valid_at DESC,
+                 COALESCE(ds.priority, 2147483647) ASC,
+                 o.source ASC,
+                 o.known_at DESC,
+                 o.id DESC
         LIMIT 1
         "#,
     )
@@ -585,6 +663,7 @@ async fn market_price_at(
     .bind(interval)
     .bind(valid_at.as_datetime())
     .bind(known_at.map(|instant| instant.as_datetime()))
+    .bind(source)
     .fetch_optional(pool)
     .await?;
 
@@ -636,6 +715,7 @@ async fn market_price_series_page(
     known_at: Option<KnownAt>,
     after: Option<ValidAt>,
     limit: u32,
+    source: Option<&str>,
 ) -> Result<FactSeriesPage, TemporalError> {
     let FactSubject::Asset(asset_id) = subject else {
         return Err(TemporalError::InvalidSubject {
@@ -647,6 +727,19 @@ async fn market_price_series_page(
     let bounded = limit.clamp(1, 20_000) as i64;
     let fetch = bounded + 1;
 
+    // A market-price series must not mix sources or adjustment bases. Pick
+    // one scope for the whole page: the highest-priority source with data in
+    // the window and the adjustment basis of its latest belief. A source pin
+    // narrows the scope to that source.
+    let Some((scope_source, scope_adjustment)) =
+        market_price_scope(pool, asset_id, kind, interval, window, known_at, source).await?
+    else {
+        return Ok(FactSeriesPage {
+            points: Vec::new(),
+            has_more: false,
+        });
+    };
+
     let rows: Vec<Observation> = sqlx::query_as(
         r#"
         SELECT * FROM (
@@ -655,12 +748,13 @@ async fn market_price_series_page(
             WHERE asset_id = $1 AND kind = $2 AND interval_seconds = $3
               AND valid_at >= $4 AND valid_at < $5
               AND ($6::timestamptz IS NULL OR known_at <= $6)
+              AND source = $7 AND adjustment = $8
             ORDER BY valid_at, known_at DESC, id DESC
         ) resolved
         WHERE NOT retracted
-          AND ($7::timestamptz IS NULL OR valid_at > $7)
+          AND ($9::timestamptz IS NULL OR valid_at > $9)
         ORDER BY valid_at ASC
-        LIMIT $8
+        LIMIT $10
         "#,
     )
     .bind(asset_id.as_uuid())
@@ -669,6 +763,8 @@ async fn market_price_series_page(
     .bind(window.from.as_datetime())
     .bind(window.to.as_datetime())
     .bind(known_at.map(|instant| instant.as_datetime()))
+    .bind(&scope_source)
+    .bind(&scope_adjustment)
     .bind(after.map(|instant| instant.as_datetime()))
     .bind(fetch)
     .fetch_all(pool)
@@ -681,6 +777,49 @@ async fn market_price_series_page(
         .map(|row| row.to_fact_point())
         .collect::<Result<Vec<_>, _>>()?;
     Ok(FactSeriesPage { points, has_more })
+}
+
+/// Selects the single `(source, adjustment)` scope for a market-price series.
+///
+/// Order: configured priority (`data_sources.priority`, lower wins), then
+/// source id, then latest transaction time. Retractions participate in the
+/// selection so a primary source's retraction is not silently replaced by a
+/// lower-priority source's value.
+async fn market_price_scope(
+    pool: &PgPool,
+    asset_id: crate::domain::id::AssetId,
+    kind: &str,
+    interval_seconds: i32,
+    window: TemporalWindow,
+    known_at: Option<KnownAt>,
+    source: Option<&str>,
+) -> Result<Option<(String, String)>, TemporalError> {
+    let row: Option<(String, String)> = sqlx::query_as(
+        r#"
+        SELECT o.source, o.adjustment
+        FROM market_observations o
+        LEFT JOIN data_sources ds ON ds.source_id = o.source
+        WHERE o.asset_id = $1 AND o.kind = $2 AND o.interval_seconds = $3
+          AND o.valid_at >= $4 AND o.valid_at < $5
+          AND ($6::timestamptz IS NULL OR o.known_at <= $6)
+          AND ($7::text IS NULL OR o.source = $7)
+        ORDER BY COALESCE(ds.priority, 2147483647) ASC,
+                 o.source ASC,
+                 o.known_at DESC,
+                 o.id DESC
+        LIMIT 1
+        "#,
+    )
+    .bind(asset_id.as_uuid())
+    .bind(kind)
+    .bind(interval_seconds)
+    .bind(window.from.as_datetime())
+    .bind(window.to.as_datetime())
+    .bind(known_at.map(|instant| instant.as_datetime()))
+    .bind(source)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row)
 }
 
 /// Observation series for a specific source, used by the observation API.

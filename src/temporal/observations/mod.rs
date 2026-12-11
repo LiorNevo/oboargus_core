@@ -552,6 +552,17 @@ pub async fn ensure_month_partition(
     // Rows written before this month had a partition live in the DEFAULT
     // partition, and Postgres refuses to attach a partition whose range they
     // occupy. Move them aside, create the partition, then put them in it.
+    //
+    // The advisory lock only serializes partition creators. Take the parent
+    // table lock before touching DEFAULT, matching the order a writer takes
+    // (parent, then partition); this both prevents the lost row and avoids a
+    // deadlock against a concurrent INSERT that already holds the parent.
+    sqlx::query("LOCK TABLE market_observations IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("LOCK TABLE market_observations_default IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *tx)
+        .await?;
     sqlx::query(
         "CREATE TEMP TABLE moved_market_observations ON COMMIT DROP AS \
          SELECT * FROM market_observations_default \

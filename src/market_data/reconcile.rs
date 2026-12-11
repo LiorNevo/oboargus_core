@@ -85,9 +85,9 @@ pub enum ReconcileEntry {
 ///
 /// The policy semantics:
 /// - `PrimaryWins` — the *lowest-priority* source wins (the configured
-///   "primary"). The registry's every-source map preserves the walking
+///   "primary"). `sources_tried` must arrive in the registry's walking
 ///   order (priority ASC, source_id ASC), so the primary is the **last**
-///   key.
+///   entry.
 /// - `FirstNonEmpty` — the first non-error answer wins, in walking order.
 ///
 /// A source that failed contributes an `{"error": …}` entry to the audit
@@ -132,9 +132,10 @@ fn apply_policy(
 
     // Choose the canonical answer.
     //
-    // `sources_tried` preserves the registry's walking order (priority
-    // ASC, source_id ASC), so the FIRST entry is the highest-priority
-    // source and the LAST is the "primary" that `PrimaryWins` selects.
+    // `sources_tried` is supplied in the registry's walking order
+    // (priority ASC, source_id ASC), so the first entry is the
+    // highest-priority source and the last is the "primary" that
+    // `PrimaryWins` selects.
     let first_answer = |mut ids: Box<dyn Iterator<Item = &String>>| {
         ids.find_map(|id| {
             per_source
@@ -189,17 +190,43 @@ pub async fn run_reconcile(
         as_of_now: Utc::now(),
     };
 
-    let per_source = registry.every_source_latest_bar(request).await;
-    let sources_tried: Vec<String> = per_source.keys().cloned().collect();
+    let snapshot = registry.snapshot();
+    let per_source = snapshot.every_source_latest_bar(request).await;
+    // `every_source_latest_bar` is a map keyed by source id, so its key order
+    // is alphabetical, not the priority order the policies are defined over.
+    let sources_tried: Vec<String> = snapshot
+        .source_ids_in_walk_order()
+        .into_iter()
+        .filter(|source_id| per_source.contains_key(source_id))
+        .collect();
+
+    // A latest-bar source returns the most recent bar it has, which may be a
+    // different day than the caller asked for. Treating that answer as the
+    // requested date would silently move a price to the wrong day.
+    let requested_date = config.as_of_date;
+    let per_source: BTreeMap<String, Result<LatestBar, MarketDataProviderError>> = per_source
+        .into_iter()
+        .map(|(source_id, outcome)| {
+            let outcome = match outcome {
+                Ok(latest) if latest.bar.as_of_date == requested_date => Ok(latest),
+                Ok(latest) => Err(MarketDataProviderError::Validation(format!(
+                    "source {source_id} returned a bar for {} but reconciliation requested {requested_date}",
+                    latest.bar.as_of_date
+                ))),
+                Err(error) => Err(error),
+            };
+            (source_id, outcome)
+        })
+        .collect();
 
     let (json_map, chosen) = apply_policy(config.policy, &per_source, &sources_tried);
 
     let chosen = match chosen {
         Some(c) => c,
         None => {
-            return Err(MarketDataProviderError::Validation(
-                "reconciliation produced no answer; every source failed".into(),
-            ));
+            return Err(MarketDataProviderError::Validation(format!(
+                "reconciliation produced no answer for {requested_date}; every source failed or returned another date"
+            )));
         }
     };
 

@@ -7,14 +7,15 @@ use obolargus_core::common::tx_pool;
 use obolargus_core::domain::id::{AssetId, DomainId, IssuerId, PortfolioId};
 use obolargus_core::temporal::catalog::fact_catalog;
 use obolargus_core::temporal::facts::read::{
-    fact_as_known, fact_at, fact_coverage, fact_history, fact_point_by_id, fact_series,
-    fact_series_page, observation_series,
+    fact_as_known, fact_at, fact_at_with_source, fact_coverage, fact_history, fact_point_by_id,
+    fact_series, fact_series_page, fact_series_with_source, observation_series,
 };
 use obolargus_core::temporal::facts::write::write_fact;
 use obolargus_core::temporal::observations::{
     NewMarketObservation, append_observation, ensure_market_observation_partitions,
     observation_range, retract_observation,
 };
+use obolargus_core::temporal::positions::asset_price_at;
 use obolargus_core::temporal::verify::verify_parity;
 use obolargus_core::temporal::{
     Adjustment, FactInput, FactSubject, FactValue, KnownAt, MarketPriceValue, RetractionInput,
@@ -84,6 +85,20 @@ async fn seed_portfolio(pool: &PgPool) -> FactSubject {
     .await
     .expect("seed portfolio");
     FactSubject::Portfolio(PortfolioId::from_uuid(id))
+}
+
+async fn seed_source(pool: &PgPool, source_id: &str, priority: i32) {
+    sqlx::query(
+        "INSERT INTO data_sources \
+             (source_id, display_name, provider_type, priority, supported_schemes) \
+         VALUES ($1, $1, 'test', $2, ARRAY['TICKER']::text[]) \
+         ON CONFLICT (source_id) DO UPDATE SET priority = EXCLUDED.priority",
+    )
+    .bind(source_id)
+    .bind(priority)
+    .execute(pool)
+    .await
+    .expect("seed source");
 }
 
 async fn write(
@@ -339,6 +354,98 @@ async fn market_price_observations_round_trip_and_revise() {
 }
 
 #[tokio::test]
+async fn market_price_series_and_valuation_pin_one_source_and_basis() {
+    let Some((pool, guard)) = tx_pool().await else {
+        return;
+    };
+    let asset = seed_asset(&pool, "Scoped Price Asset").await;
+    let FactSubject::Asset(asset_id) = asset else {
+        unreachable!()
+    };
+    // source-a has the higher priority; source-b has the later belief.
+    seed_source(&pool, "source-a", 1).await;
+    seed_source(&pool, "source-b", 2).await;
+
+    let day = valid("2026-01-02");
+    for (source, close, adjustment, known_at) in [
+        (
+            "source-a",
+            "100",
+            Adjustment::Adjusted,
+            known("2026-01-03T12:00:00Z"),
+        ),
+        (
+            "source-b",
+            "90",
+            Adjustment::Unadjusted,
+            known("2026-01-04T12:00:00Z"),
+        ),
+    ] {
+        write_fact(
+            &pool,
+            FactInput {
+                subject: asset,
+                fact_type: "market_price".to_string(),
+                valid_at: day,
+                known_at,
+                source: source.to_string(),
+                value: FactValue::MarketPrice(MarketPriceValue {
+                    open: decimal(close),
+                    high: decimal(close),
+                    low: decimal(close),
+                    close: decimal(close),
+                    adjclose: None,
+                    volume: None,
+                    currency: "USD".into(),
+                    adjustment,
+                }),
+            },
+        )
+        .await
+        .expect("write price");
+    }
+
+    let window = TemporalWindow::new(valid("2026-01-01"), valid("2026-01-03")).expect("window");
+    let series = fact_series_with_source(&pool, asset, "market_price", window, None, None)
+        .await
+        .expect("series");
+    assert_eq!(series.len(), 1);
+    assert_eq!(series[0].source, "source-a", "priority source wins");
+    let Some(FactValue::MarketPrice(price)) = series[0].value.as_ref() else {
+        panic!("expected a market price");
+    };
+    assert_eq!(price.adjustment, Adjustment::Adjusted);
+
+    let pinned =
+        fact_series_with_source(&pool, asset, "market_price", window, None, Some("source-b"))
+            .await
+            .expect("pinned series");
+    assert_eq!(pinned.len(), 1);
+    assert_eq!(pinned[0].source, "source-b");
+
+    let single = fact_at_with_source(&pool, asset, "market_price", day, None)
+        .await
+        .expect("single fact")
+        .expect("a single price");
+    assert_eq!(single.source, "source-a");
+    let single_b = fact_at_with_source(&pool, asset, "market_price", day, Some("source-b"))
+        .await
+        .expect("pinned single fact")
+        .expect("a single price");
+    assert_eq!(single_b.source, "source-b");
+
+    let valuation = asset_price_at(&pool, asset_id.as_uuid(), day, None)
+        .await
+        .expect("valuation price")
+        .expect("a price");
+    assert_eq!(valuation.source, "source-a");
+    assert_eq!(valuation.adjustment, "adjusted");
+    assert_eq!(valuation.price, decimal("100"));
+
+    guard.cleanup().await;
+}
+
+#[tokio::test]
 async fn reads_reject_an_unknown_subject_instead_of_returning_empty() {
     let Some((pool, guard)) = tx_pool().await else {
         return;
@@ -378,6 +485,33 @@ async fn invalid_shapes_and_subjects_are_rejected() {
     .expect_err("wrong shape");
     assert!(matches!(
         shape_error,
+        TemporalError::InvalidFactValue { .. }
+    ));
+
+    let currency_error = write_fact(
+        &pool,
+        FactInput {
+            subject: asset,
+            fact_type: "market_price".to_string(),
+            valid_at: day,
+            known_at: moment,
+            source: "fixture".to_string(),
+            value: FactValue::MarketPrice(MarketPriceValue {
+                open: Decimal::ONE,
+                high: Decimal::ONE,
+                low: Decimal::ONE,
+                close: Decimal::ONE,
+                adjclose: None,
+                volume: None,
+                currency: "EUR".into(),
+                adjustment: Adjustment::Unadjusted,
+            }),
+        },
+    )
+    .await
+    .expect_err("currency must match the asset");
+    assert!(matches!(
+        currency_error,
         TemporalError::InvalidFactValue { .. }
     ));
 

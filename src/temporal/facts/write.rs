@@ -273,6 +273,32 @@ async fn write_market_price(
             subject: "market_price is only defined for assets".to_string(),
         });
     };
+
+    // A price is meaningless without the currency of the asset it prices.
+    // Reject a mismatch here rather than letting a valuation multiply a EUR
+    // price into a USD asset.
+    let asset_currency: Option<String> =
+        sqlx::query_scalar("SELECT currency FROM assets WHERE id = $1")
+            .bind(asset_id.as_uuid())
+            .fetch_optional(pool)
+            .await?;
+    let Some(asset_currency) = asset_currency else {
+        return Err(TemporalError::UnknownSubject {
+            subject: "asset".to_string(),
+            id: asset_id.as_uuid().to_string(),
+        });
+    };
+    let asset_currency = asset_currency.trim().to_uppercase();
+    if price.currency != asset_currency {
+        return Err(TemporalError::InvalidFactValue {
+            fact_type: input.fact_type,
+            detail: format!(
+                "price currency {} does not match asset currency {asset_currency}",
+                price.currency
+            ),
+        });
+    }
+
     let (observation, inserted) = append_observation_outcome(
         pool,
         NewMarketObservation {

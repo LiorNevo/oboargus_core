@@ -415,6 +415,19 @@ impl RegistrySnapshot {
     pub fn is_configured(&self, source_id: &str) -> bool {
         self.configured_ids.contains(source_id)
     }
+
+    /// Enabled source ids in `(priority ASC, source_id ASC)` walking order.
+    ///
+    /// Consumers that need to apply a policy over "every source's answer"
+    /// must use this order, not the alphabetical order of the answer map.
+    ///
+    /// Implements FR-020 of spec 017.
+    pub fn source_ids_in_walk_order(&self) -> Vec<String> {
+        self.providers
+            .iter()
+            .map(|provider| provider.source_id().to_string())
+            .collect()
+    }
 }
 
 impl DataSourceRegistry {
