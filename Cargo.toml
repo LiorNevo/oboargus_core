@@ -6,6 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+vstd = "=0.0.0-2026-12-06-0432"
 lx_engine = { path = "../lx_engine" }
 chrono.workspace = true
 rust_decimal.workspace = true
@@ -48,6 +49,9 @@ pdf-extract.workspace = true
 
 [features]
 openapi = ["dep:utoipa"]
+
+[package.metadata.verus]
+verify = true
 
 # Integration tests under `tests/` link against the crate as an external
 # crate, so anything they `use` directly must also be a dev-dependency.

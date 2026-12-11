@@ -8,6 +8,9 @@
 //! agent domain, and the data-dictionary projection. Design notes live in
 //! `specs/architecture/entity-framework.md`.
 
+/// Verus-verified slices of the domain crate.
+pub mod verified;
+
 /// Low-code automation engine (spec 030).
 pub mod automation;
 pub mod data_dictionary;

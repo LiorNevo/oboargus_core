@@ -21,7 +21,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use chrono::{NaiveDate, Utc};
+use chrono::{Datelike, NaiveDate, Utc};
 use futures::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
@@ -541,20 +541,15 @@ fn validate_range_request_with_snapshot(
 ///
 /// Implements FR-014 of spec 018 (no trading calendar: every day is tried).
 fn enumerate_dates(from: NaiveDate, to: NaiveDate) -> Vec<NaiveDate> {
-    let mut dates = Vec::new();
-    let mut current = from;
-    loop {
-        dates.push(current);
-        if current >= to {
-            break;
-        }
-        match current.succ_opt() {
-            Some(next) => current = next,
-            // Unreachable while `from <= to`, but never loop forever.
-            None => break,
-        }
+    // Validation rejects reversed ranges; keep the old single-date edge.
+    if from > to {
+        return vec![from];
     }
-    dates
+    let span = i64::from(to.num_days_from_ce()) - i64::from(from.num_days_from_ce());
+    crate::verified::day_offsets(span as u64 + 1)
+        .into_iter()
+        .map(|offset| from + chrono::Duration::days(offset as i64))
+        .collect()
 }
 
 /// Builds one date's single-date config.
