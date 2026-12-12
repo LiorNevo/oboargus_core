@@ -11,7 +11,6 @@ use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::bx_wealth::corpus::hash_file;
 use crate::bx_wealth::error::BxWealthError;
 use crate::bx_wealth::id::{BX_WEALTH_OWNER_SENTINEL, BxId};
 use crate::bx_wealth::migrations::package::{
@@ -994,9 +993,4 @@ fn amount(payload: &Value, key: &str) -> String {
         .and_then(|value| Decimal::from_str(value).ok())
         .map(sql_literal::decimal)
         .unwrap_or_else(|| "0".to_string())
-}
-
-#[allow(dead_code)]
-fn _hash_file(path: &Path) -> Result<String, BxWealthError> {
-    hash_file(path)
 }

@@ -264,6 +264,15 @@ async fn review_decisions_mappings_and_preview() {
         decide_document(&pool, "owner-2", session.id, document_id, "defer", "wait").await,
         Err(ImportError::NotFound(_))
     ));
+    let portfolio = uuid::Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO portfolios (id, name, purpose, created_by)
+         VALUES ($1, 'Import target', 'test', 'owner-1')",
+    )
+    .bind(portfolio)
+    .execute(&pool)
+    .await
+    .expect("portfolio");
     for _ in 0..2 {
         save_mapping(
             &pool,
@@ -272,11 +281,18 @@ async fn review_decisions_mappings_and_preview() {
             "account",
             "ABC",
             "portfolio",
-            uuid::Uuid::new_v4(),
+            portfolio,
         )
         .await
         .unwrap();
     }
+    assert!(matches!(
+        save_mapping(
+            &pool, "owner-1", session.id, "account", "ABC", "issuer", portfolio
+        )
+        .await,
+        Err(ImportError::Validation(_))
+    ));
     assert!(matches!(
         save_mapping(
             &pool,
@@ -285,11 +301,16 @@ async fn review_decisions_mappings_and_preview() {
             "account",
             "ABC",
             "portfolio",
-            uuid::Uuid::new_v4()
+            portfolio
         )
         .await,
         Err(ImportError::NotFound(_))
     ));
+    sqlx::query("DELETE FROM portfolios WHERE id = $1")
+        .bind(portfolio)
+        .execute(&pool)
+        .await
+        .expect("cleanup portfolio");
 }
 
 #[tokio::test]
@@ -460,4 +481,57 @@ fn mime_and_record_status_branches() {
     ] {
         assert!(!status.as_str().is_empty());
     }
+}
+
+#[tokio::test]
+async fn watched_folder_records_duplicates_and_oversize_exceptions() {
+    let _guard = LOCK.lock().await;
+    let Some(pool) = pool().await else { return };
+    let (identity, recipient) = package::keygen();
+    let storage = StorageConfig {
+        recipient,
+        identity,
+        allowed_mime_types: vec!["text/csv".to_string()],
+        limits: UploadLimits { max_bytes: 100 },
+    };
+    let registry = AdapterRegistry::built_in();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!("obolargus-imports-limits-{stamp}"));
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("a.csv"), CSV).unwrap();
+    fs::write(root.join("b.csv"), CSV).unwrap();
+    fs::write(root.join("big.csv"), vec![b'x'; 200]).unwrap();
+
+    let sessions = scan_watched_folder(
+        &pool,
+        &storage,
+        &registry,
+        "owner-1",
+        root.to_str().unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(sessions.len(), 1);
+    let files: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM import_files WHERE session_id = $1")
+        .bind(sessions[0].id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(files, 2, "same-scan duplicate must still be stored");
+    let messages: Vec<String> =
+        sqlx::query_scalar("SELECT message FROM import_exceptions WHERE session_id = $1")
+            .bind(sessions[0].id)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("over the 100 byte limit")),
+        "oversize file must leave an exception: {messages:?}"
+    );
+    fs::remove_dir_all(root).unwrap();
 }

@@ -430,17 +430,23 @@ async fn run_identifier_range_load_with_snapshot_cancellable(
                 {
                     return None;
                 }
+                let outcome = run_identifier_load_with_snapshot_and_calendar(
+                    pool,
+                    snapshot,
+                    per_date,
+                    &per_date_context,
+                    Some(calendar),
+                )
+                .await;
+                if let Some(pool) = pool
+                    && let Err(error) =
+                        crate::market_data::history::touch_load_range_group(pool, group_id).await
+                {
+                    tracing::warn!(%error, %group_id, "range heartbeat update failed");
+                }
                 Some((
                     date,
-                    run_identifier_load_with_snapshot_and_calendar(
-                        pool,
-                        snapshot,
-                        per_date,
-                        &per_date_context,
-                        Some(calendar),
-                    )
-                    .await
-                    .map(|report| DateLoadSummary::from_report(date, report)),
+                    outcome.map(|report| DateLoadSummary::from_report(date, report)),
                 ))
             }
         }))

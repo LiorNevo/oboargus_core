@@ -13,6 +13,13 @@ use crate::domain::id::{AssetId, DomainId};
 use crate::domain::portfolio::create_portfolio;
 use crate::domain::portfolio::entity::NewPortfolio;
 
+fn utc_midnight(date: chrono::NaiveDate) -> chrono::DateTime<chrono::Utc> {
+    chrono::DateTime::<chrono::Utc>::from_naive_utc_and_offset(
+        date.and_time(chrono::NaiveTime::MIN),
+        chrono::Utc,
+    )
+}
+
 #[tokio::test]
 async fn create_asset_persists_with_issuer() {
     let Some((pool, guard)) = tx_pool().await else {
@@ -218,7 +225,7 @@ async fn delete_asset_with_reference_data_is_rejected() {
     sqlx::query("INSERT INTO temporal_facts (id, asset_id, fact_type, valid_at, known_at, source, content_hash) VALUES ($1, $2, 'name', $3, $3, 't', 'h')")
         .bind(uuid::Uuid::new_v4())
         .bind(asset.id)
-        .bind(crate::domain::time_support::utc_midnight(today))
+        .bind(utc_midnight(today))
         .execute(&pool).await.expect("insert fact");
     let res = delete_asset(&pool, asset.id()).await;
     assert!(matches!(

@@ -236,6 +236,7 @@ async fn migration_creates_auth_ownership_schema_and_backfills_legacy_rows() {
             "started_at",
             "ended_at",
             "created_at",
+            "heartbeat_at",
         ]
     );
 

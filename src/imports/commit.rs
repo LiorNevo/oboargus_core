@@ -103,10 +103,15 @@ pub async fn commit_session(
             Some((id, kind)) => (Some(id), Some(kind)),
             None => (None, None),
         };
-        if let (Some(id), Some(kind)) = (target_id, target_type.as_deref())
-            && write_reference_fact(&mut tx, &record, kind, id).await?
-        {
-            counts.created += 1;
+        if let (Some(id), Some(kind)) = (target_id, target_type.as_deref()) {
+            if !matches!(kind, "asset" | "portfolio") {
+                return Err(ImportError::Validation(format!(
+                    "unsupported import target {kind}"
+                )));
+            }
+            if write_reference_fact(&mut tx, &record, kind, id).await? {
+                counts.created += 1;
+            }
         }
         sqlx::query(
             r#"UPDATE import_records

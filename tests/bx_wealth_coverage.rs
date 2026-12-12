@@ -14,7 +14,7 @@ use obolargus_core::bx_wealth::import::{
 };
 use obolargus_core::bx_wealth::manifest::Manifest as CorpusManifest;
 use obolargus_core::bx_wealth::migrations::package::{
-    create_private_dir, package_path, private_file, read_encrypted,
+    create_private_dir, private_file, read_encrypted,
 };
 use obolargus_core::bx_wealth::organize::{organize, planned_paths, relative, restore};
 use obolargus_core::bx_wealth::staging::{
@@ -593,7 +593,6 @@ fn package_helpers_and_classification_branches() {
     manifest.write_json(&root.join("manifest.json")).unwrap();
     let read = CorpusManifest::read_json(&root.join("manifest.json")).unwrap();
     assert_eq!(read.entries.len(), 0);
-    assert_eq!(package_path(&root, "x"), root.join("x"));
     create_private_dir(&root.join("private")).unwrap();
     private_file(&root.join("manifest.json")).unwrap();
     let (identity, recipient) = obolargus_core::bx_wealth::migrations::package::keygen();

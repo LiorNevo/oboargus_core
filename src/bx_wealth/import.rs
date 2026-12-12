@@ -7,7 +7,6 @@ use std::path::Path;
 
 use chrono::{NaiveDate, Utc};
 use rust_decimal::Decimal;
-use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -16,7 +15,7 @@ use crate::bx_wealth::corpus::{CorpusFile, corpus_fingerprint, inventory};
 use crate::bx_wealth::error::BxWealthError;
 use crate::bx_wealth::extract::{DocumentText, TextPage, pdf, spreadsheet};
 use crate::bx_wealth::fund_catalog::FUNDS;
-use crate::bx_wealth::id::{BX_WEALTH_OWNER_SENTINEL, BxId};
+use crate::bx_wealth::id::BxId;
 use crate::bx_wealth::parse::{ParsedDistribution, ParsedFamily, ParsedValuation, parse_document};
 use crate::bx_wealth::report::{ImportCounts, ImportOutcome};
 use crate::bx_wealth::staging::{
@@ -137,7 +136,10 @@ pub async fn import_corpus_with_run(
     root: &Path,
     run_id: Uuid,
 ) -> Result<ImportSummary, BxWealthError> {
-    let files = inventory(root)?;
+    let inventory_root = root.to_path_buf();
+    let files = tokio::task::spawn_blocking(move || inventory(&inventory_root))
+        .await
+        .map_err(|error| BxWealthError::StorageFailure(format!("inventory task: {error}")))??;
     let fingerprint = corpus_fingerprint(&files);
     let existing: Option<crate::bx_wealth::staging::StagedDataset> = sqlx::query_as(
         r#"SELECT id, owner_id, import_run_id, version, status,
@@ -221,7 +223,13 @@ pub async fn import_corpus_with_run(
         }
         let classification = classify_file(file);
         counts.classified += 1;
-        let extracted = extract_document(root, file);
+        let extraction_root = root.to_path_buf();
+        let extraction_file = file.clone();
+        let extracted = tokio::task::spawn_blocking(move || {
+            extract_document(&extraction_root, &extraction_file)
+        })
+        .await
+        .map_err(|error| BxWealthError::StorageFailure(format!("extract task: {error}")))?;
         let (text, unreadable_reason) = match extracted {
             Ok(text) => (Some(text), None),
             Err(error) => {
@@ -1620,9 +1628,3 @@ fn slug(value: &str) -> String {
 
 /// Convenience type for a date that may be absent.
 pub type MaybeDate = Option<NaiveDate>;
-
-/// Ensure the owner sentinel is available to callers that build seed data.
-pub const SEED_OWNER: &str = BX_WEALTH_OWNER_SENTINEL;
-
-#[allow(dead_code)]
-fn _assert_serializable<T: Serialize>(_value: &T) {}

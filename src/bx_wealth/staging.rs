@@ -681,6 +681,7 @@ pub async fn approve_dataset_with_overrides(
             blocking_exceptions
         )));
     }
+    let mut tx = pool.begin().await?;
     sqlx::query(
         r#"UPDATE bx_staged_datasets
            SET status = 'superseded'
@@ -688,7 +689,7 @@ pub async fn approve_dataset_with_overrides(
     )
     .bind(&dataset.owner_id)
     .bind(dataset.id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
     sqlx::query(
         r#"INSERT INTO bx_approved_datasets
@@ -705,7 +706,7 @@ pub async fn approve_dataset_with_overrides(
     .bind(&dataset.totals)
     .bind(dataset.import_run_id)
     .bind(approved_by)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
     sqlx::query(
         r#"UPDATE bx_staged_datasets
@@ -714,7 +715,8 @@ pub async fn approve_dataset_with_overrides(
     )
     .bind(id)
     .bind(approved_by)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(())
 }

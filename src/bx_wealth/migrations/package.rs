@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use age::secrecy::ExposeSecret;
 use serde::{Deserialize, Serialize};
@@ -256,11 +256,6 @@ pub fn read_encrypted(
         });
     }
     Ok(plaintext)
-}
-
-/// Resolve a manifest-relative path under a package directory.
-pub fn package_path(root: &Path, relative: &str) -> PathBuf {
-    root.join(relative)
 }
 
 #[cfg(test)]

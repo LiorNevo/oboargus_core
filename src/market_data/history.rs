@@ -255,6 +255,7 @@ struct HistoryRow {
     entry_id: Uuid,
     entry_type: String,
     started_at: DateTime<Utc>,
+    heartbeat_at: DateTime<Utc>,
     ended_at: Option<DateTime<Utc>>,
     data_domain: Option<String>,
     requested_source: Option<String>,
@@ -310,28 +311,24 @@ type ProgressAggregate = (
     Option<DateTime<Utc>>,
 );
 
-const HISTORY_SELECT: &str = "SELECT entry_id, entry_type, started_at, ended_at, \
-    data_domain, requested_source, answering_sources, identifiers_requested_raw, \
-    identifiers_duplicated, identifiers_attempted, loaded, no_op, not_resolved, \
-    no_data_for_date, calendar_closed, unsupported_scheme, rejected, source_unavailable, \
-    rate_limited, storage_failure, assets_created, assets_adopted, status, \
-    duration_ms, date_from, date_to, dates_requested, dates_completed, \
-    dates_with_loads, dates_fully_closed, range_concurrency, source_id, \
-    before_enabled, after_enabled, actor FROM data_load_history";
+const HISTORY_FROM: &str = " FROM data_load_history h \
+    LEFT JOIN load_range_groups g ON g.id = h.entry_id AND h.entry_type = 'range_run'";
 
-const HISTORY_FILTER: &str = " WHERE ($1::date IS NULL OR started_at >= $1::date) \
-    AND ($2::date IS NULL OR started_at < ($2::date + 1)) \
-    AND ($3::text IS NULL OR data_domain = $3) \
-    AND ($4::text IS NULL OR requested_source = $4 OR $4 = ANY(answering_sources) \
-         OR (entry_type = 'source_change' AND source_id = $4)) \
+const HISTORY_SELECT: &str = "SELECT h.*, COALESCE(g.heartbeat_at, h.started_at) AS heartbeat_at";
+
+const HISTORY_FILTER: &str = " WHERE ($1::date IS NULL OR h.started_at >= $1::date) \
+    AND ($2::date IS NULL OR h.started_at < ($2::date + 1)) \
+    AND ($3::text IS NULL OR h.data_domain = $3) \
+    AND ($4::text IS NULL OR h.requested_source = $4 OR $4 = ANY(h.answering_sources) \
+         OR (h.entry_type = 'source_change' AND h.source_id = $4)) \
     AND ($5::text IS NULL \
-         OR ($5 = 'incomplete' AND status = 'running' AND started_at < NOW() - ($7::double precision * INTERVAL '1 second')) \
-         OR ($5 = 'running' AND status = 'running' AND started_at >= NOW() - ($7::double precision * INTERVAL '1 second')) \
-         OR ($5 NOT IN ('incomplete', 'running') AND status = $5)) \
-    AND ($6::text IS NULL OR entry_type = $6 \
-         OR ($6 = 'run' AND entry_type IN ('load_run', 'range_run'))) \
-    AND ($10::text IS NULL OR owner_id = $10 \
-         OR (entry_type = 'source_change' AND owner_id IS NULL))";
+         OR ($5 = 'incomplete' AND h.status = 'running' AND COALESCE(g.heartbeat_at, h.started_at) < NOW() - ($7::double precision * INTERVAL '1 second')) \
+         OR ($5 = 'running' AND h.status = 'running' AND COALESCE(g.heartbeat_at, h.started_at) >= NOW() - ($7::double precision * INTERVAL '1 second')) \
+         OR ($5 NOT IN ('incomplete', 'running') AND h.status = $5)) \
+    AND ($6::text IS NULL OR h.entry_type = $6 \
+         OR ($6 = 'run' AND h.entry_type IN ('load_run', 'range_run'))) \
+    AND ($10::text IS NULL OR h.owner_id = $10 \
+         OR (h.entry_type = 'source_change' AND h.owner_id IS NULL))";
 
 /// Lists history entries, newest first.
 /// Implements FR-026 / FR-028..FR-031 of spec 022.
@@ -343,7 +340,7 @@ pub async fn list_history(
     let limit = filter.limit.clamp(1, 200);
     let offset = filter.offset.max(0);
     let sql = format!(
-        "{HISTORY_SELECT}{HISTORY_FILTER} ORDER BY started_at DESC, entry_id DESC LIMIT $8 OFFSET $9"
+        "{HISTORY_SELECT}{HISTORY_FROM}{HISTORY_FILTER} ORDER BY h.started_at DESC, h.entry_id DESC LIMIT $8 OFFSET $9"
     );
     let rows: Vec<HistoryRow> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(filter.from)
@@ -360,7 +357,7 @@ pub async fn list_history(
         .await
         .map_err(|e| MarketDataProviderError::Infrastructure(format!("list_history: {e}")))?;
 
-    let count_sql = format!("SELECT COUNT(*) FROM data_load_history{HISTORY_FILTER}");
+    let count_sql = format!("SELECT COUNT(*){HISTORY_FROM}{HISTORY_FILTER}");
     let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(count_sql))
         .bind(filter.from)
         .bind(filter.to)
@@ -394,7 +391,7 @@ pub async fn list_history(
 impl HistoryRow {
     fn into_entry(self, now: DateTime<Utc>, stale_after_seconds: i64) -> LoadHistoryEntry {
         let stale = self.ended_at.is_none()
-            && self.started_at < now - chrono::Duration::seconds(stale_after_seconds);
+            && self.heartbeat_at < now - chrono::Duration::seconds(stale_after_seconds);
         LoadHistoryEntry {
             entry_id: self.entry_id,
             entry_type: self.entry_type,
@@ -458,9 +455,9 @@ pub async fn get_history_entry_for_owner(
     owner_id: Option<&str>,
 ) -> Result<LoadHistoryEntry, MarketDataProviderError> {
     let sql = format!(
-        "{HISTORY_SELECT} WHERE entry_id = $1 \
-         AND ($2::text IS NULL OR owner_id = $2 \
-              OR (entry_type = 'source_change' AND owner_id IS NULL))"
+        "{HISTORY_SELECT}{HISTORY_FROM} WHERE h.entry_id = $1 \
+         AND ($2::text IS NULL OR h.owner_id = $2 \
+              OR (h.entry_type = 'source_change' AND h.owner_id IS NULL))"
     );
     let row: Option<HistoryRow> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(entry_id)
@@ -923,7 +920,7 @@ pub async fn range_progress_for_owner(
 
     if group.status == "running"
         && group.ended_at.is_none()
-        && group.started_at < Utc::now() - chrono::Duration::seconds(stale_after_seconds.max(0))
+        && group.heartbeat_at < Utc::now() - chrono::Duration::seconds(stale_after_seconds.max(0))
     {
         sweep_stale_groups(pool, stale_after_seconds).await?;
         group = load_group_for_owner(pool, group_id, owner_id)
@@ -1112,6 +1109,22 @@ pub async fn finalize_open_groups(pool: &sqlx::PgPool) -> Result<u64, MarketData
     Ok(result.rows_affected())
 }
 
+/// Records that a running range group is still making progress.
+pub async fn touch_load_range_group(
+    pool: &sqlx::PgPool,
+    group_id: Uuid,
+) -> Result<(), MarketDataProviderError> {
+    sqlx::query(
+        "UPDATE load_range_groups SET heartbeat_at = NOW()
+         WHERE id = $1 AND ended_at IS NULL",
+    )
+    .bind(group_id)
+    .execute(pool)
+    .await
+    .map_err(|e| MarketDataProviderError::Infrastructure(format!("touch_load_range_group: {e}")))?;
+    Ok(())
+}
+
 /// Finalizes running groups older than the stale cutoff as `interrupted`
 /// (or `complete`/`cancelled` from their persisted dates).
 ///
@@ -1133,7 +1146,7 @@ pub async fn sweep_stale_groups(
             FROM load_range_groups g
             LEFT JOIN reference_data_load_runs c ON c.range_group_id = g.id
             WHERE g.ended_at IS NULL
-              AND g.started_at < NOW() - ($1::double precision * INTERVAL '1 second')
+              AND g.heartbeat_at < NOW() - ($1::double precision * INTERVAL '1 second')
             GROUP BY g.id
          )
          UPDATE load_range_groups g
@@ -1170,6 +1183,7 @@ mod tests {
             entry_id: Uuid::from_u128(1),
             entry_type: "load_run".to_string(),
             started_at: at(1),
+            heartbeat_at: at(1),
             ended_at: Some(at(1)),
             data_domain: Some("market_data".to_string()),
             requested_source: Some("yahoo_finance".to_string()),
@@ -1252,12 +1266,20 @@ mod tests {
         let mut running = history_row();
         running.ended_at = None;
         running.started_at = at(1);
+        running.heartbeat_at = at(1);
         assert!(running.into_entry(at(10), 60).stale);
 
         let mut recent = history_row();
         recent.ended_at = None;
         recent.started_at = at(10);
+        recent.heartbeat_at = at(10);
         assert!(!recent.into_entry(at(10), 60).stale);
+
+        let mut heartbeated = history_row();
+        heartbeated.ended_at = None;
+        heartbeated.started_at = at(1);
+        heartbeated.heartbeat_at = at(10);
+        assert!(!heartbeated.into_entry(at(10), 60).stale);
     }
 
     #[test]

@@ -3,9 +3,10 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool};
+use std::sync::Arc;
 use uuid::Uuid;
 
-use crate::imports::adapter::{AdapterFile, AdapterRegistry};
+use crate::imports::adapter::{AdapterFile, AdapterRegistry, ImportAdapter};
 use crate::imports::detect::decode_text;
 use crate::imports::error::{ImportError, ImportResult};
 use crate::imports::storage::{StorageConfig, read_upload, store_upload};
@@ -255,19 +256,56 @@ pub async fn process_session(
     session_id: Uuid,
 ) -> ImportResult<ImportSession> {
     let session = get_session(pool, owner_id, session_id).await?;
-    if !matches!(
-        session.status.as_str(),
-        "created" | "review" | "partial" | "failed"
-    ) {
-        return Err(ImportError::Conflict(format!(
-            "session {session_id} cannot be reprocessed from status {}",
-            session.status
-        )));
-    }
     let forced_adapter = match session.adapter_id.as_deref() {
         Some(id) => Some(registry.require(id)?),
         None => None,
     };
+    let claimed = sqlx::query(
+        "UPDATE import_sessions
+         SET status = 'parsing', phase = 'detect', error = NULL
+         WHERE id = $1 AND owner_id = $2
+           AND status IN ('created', 'review', 'partial', 'failed')",
+    )
+    .bind(session_id)
+    .bind(owner_id)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    if claimed == 0 {
+        return Err(ImportError::Conflict(format!(
+            "session {session_id} is already being processed"
+        )));
+    }
+    let result = process_claimed_session(
+        pool,
+        storage,
+        registry,
+        owner_id,
+        session_id,
+        forced_adapter,
+    )
+    .await;
+    if result.is_err() {
+        let _ = sqlx::query(
+            "UPDATE import_sessions SET status = 'review'
+             WHERE id = $1 AND status = 'parsing'",
+        )
+        .bind(session_id)
+        .execute(pool)
+        .await;
+    }
+    result
+}
+
+/// Runs the parse pipeline for a session that has already been claimed.
+async fn process_claimed_session(
+    pool: &PgPool,
+    storage: &StorageConfig,
+    registry: &AdapterRegistry,
+    owner_id: &str,
+    session_id: Uuid,
+    forced_adapter: Option<Arc<dyn ImportAdapter>>,
+) -> ImportResult<ImportSession> {
     sqlx::query("DELETE FROM import_documents WHERE session_id = $1")
         .bind(session_id)
         .execute(pool)
@@ -280,12 +318,6 @@ pub async fn process_session(
         .bind(session_id)
         .execute(pool)
         .await?;
-    sqlx::query(
-        "UPDATE import_sessions SET status = 'parsing', phase = 'detect', error = NULL WHERE id = $1",
-    )
-    .bind(session_id)
-    .execute(pool)
-    .await?;
 
     let files = list_files(pool, owner_id, session_id).await?;
     let mut counts = serde_json::Map::new();
@@ -608,26 +640,62 @@ pub async fn scan_watched_folder(
 ) -> ImportResult<Vec<ImportSession>> {
     use sha2::{Digest, Sha256};
 
-    let mut pending: Vec<(String, Vec<u8>)> = Vec::new();
-    let entries = std::fs::read_dir(folder)?;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-        let filename = path
-            .file_name()
-            .map(|value| value.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "upload".to_string());
-        if filename.starts_with('.') {
-            continue;
-        }
-        let Ok(bytes) = std::fs::read(&path) else {
-            continue;
-        };
-        if bytes.is_empty() {
-            continue;
-        }
+    let folder = folder.to_string();
+    let entries =
+        tokio::task::spawn_blocking(move || -> ImportResult<Vec<(String, std::path::PathBuf)>> {
+            let mut files = Vec::new();
+            for entry in std::fs::read_dir(&folder)? {
+                let entry = entry?;
+                let path = entry.path();
+                if !path.is_file() {
+                    continue;
+                }
+                let filename = path
+                    .file_name()
+                    .map(|value| value.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "upload".to_string());
+                if filename.starts_with('.') {
+                    continue;
+                }
+                files.push((filename, path));
+            }
+            Ok(files)
+        })
+        .await
+        .map_err(|error| ImportError::Storage(format!("watched-folder scan task: {error}")))??;
+
+    let mut session_id: Option<Uuid> = None;
+    let mut stored = 0usize;
+    let mut skipped: Vec<(String, String)> = Vec::new();
+    for (filename, path) in entries {
+        let max_bytes = storage.limits.max_bytes;
+        let read_path = path.clone();
+        let bytes =
+            match tokio::task::spawn_blocking(move || read_watched_file(&read_path, max_bytes))
+                .await
+            {
+                Ok(Ok(Some(bytes))) => bytes,
+                Ok(Ok(None)) => {
+                    if session_id.is_none() {
+                        let session =
+                            create_session(pool, owner_id, "watched_folder", None).await?;
+                        session_id = Some(session.id);
+                    }
+                    skipped.push((
+                        filename,
+                        format!("file is empty or over the {max_bytes} byte limit"),
+                    ));
+                    continue;
+                }
+                Ok(Err(error)) => {
+                    tracing::warn!(path = %path.display(), %error, "watched file read failed");
+                    continue;
+                }
+                Err(error) => {
+                    tracing::warn!(path = %path.display(), %error, "watched file read task failed");
+                    continue;
+                }
+            };
         let sha256 = hex::encode(Sha256::digest(&bytes));
         let existing: Option<Uuid> = sqlx::query_scalar(
             "SELECT f.id FROM import_files f
@@ -635,28 +703,31 @@ pub async fn scan_watched_folder(
              WHERE f.owner_id = $1 AND f.sha256 = $2 AND f.deleted_at IS NULL
                AND s.status NOT IN ('discarded', 'failed')
                AND f.status NOT IN ('duplicate', 'failed', 'unsupported', 'deleted')
+               AND ($3::uuid IS NULL OR f.session_id <> $3)
              ORDER BY f.created_at LIMIT 1",
         )
         .bind(owner_id)
         .bind(&sha256)
+        .bind(session_id)
         .fetch_optional(pool)
         .await?;
-        if existing.is_none() {
-            pending.push((filename, bytes));
+        if existing.is_some() {
+            continue;
         }
-    }
-    if pending.is_empty() {
-        return Ok(Vec::new());
-    }
-    let session = create_session(pool, owner_id, "watched_folder", None).await?;
-    let mut stored = 0usize;
-    for (filename, bytes) in &pending {
-        match store_upload(pool, storage, owner_id, session.id, filename, None, bytes).await {
+        let sid = match session_id {
+            Some(id) => id,
+            None => {
+                let session = create_session(pool, owner_id, "watched_folder", None).await?;
+                session_id = Some(session.id);
+                session.id
+            }
+        };
+        match store_upload(pool, storage, owner_id, sid, &filename, None, &bytes).await {
             Ok(_) => stored += 1,
             Err(error) => {
                 insert_exception(
                     pool,
-                    session.id,
+                    sid,
                     None,
                     None,
                     None,
@@ -669,18 +740,47 @@ pub async fn scan_watched_folder(
             }
         }
     }
+    let Some(session_id) = session_id else {
+        return Ok(Vec::new());
+    };
     if stored == 0 {
         sqlx::query(
             "UPDATE import_sessions
              SET status = 'failed', phase = 'review', ended_at = NOW(), error = $2
              WHERE id = $1",
         )
-        .bind(session.id)
+        .bind(session_id)
         .bind("no watched file passed validation")
         .execute(pool)
         .await?;
-        return Ok(vec![get_session(pool, owner_id, session.id).await?]);
     }
-    let processed = process_session(pool, storage, registry, owner_id, session.id).await?;
+    let processed = if stored == 0 {
+        get_session(pool, owner_id, session_id).await?
+    } else {
+        process_session(pool, storage, registry, owner_id, session_id).await?
+    };
+    for (filename, message) in &skipped {
+        insert_exception(
+            pool,
+            session_id,
+            None,
+            None,
+            None,
+            "unsupported",
+            "blocking",
+            message,
+            serde_json::json!({ "filename": filename }),
+        )
+        .await?;
+    }
     Ok(vec![processed])
+}
+
+/// Reads one watched file only when its size is within the upload limit.
+fn read_watched_file(path: &std::path::Path, max_bytes: usize) -> std::io::Result<Option<Vec<u8>>> {
+    let size = std::fs::metadata(path)?.len();
+    if size == 0 || size > max_bytes as u64 {
+        return Ok(None);
+    }
+    std::fs::read(path).map(Some)
 }

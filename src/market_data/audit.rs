@@ -668,6 +668,8 @@ pub struct LoadRangeGroupRow {
     pub cancel_requested_at: Option<DateTime<Utc>>,
     /// When the group started.
     pub started_at: DateTime<Utc>,
+    /// Last progress heartbeat.
+    pub heartbeat_at: DateTime<Utc>,
     /// When the group became terminal.
     pub ended_at: Option<DateTime<Utc>>,
     /// Row creation time.
@@ -676,7 +678,7 @@ pub struct LoadRangeGroupRow {
 
 const GROUP_SELECT: &str = "SELECT id, owner_id, client_group_id, from_date, \
     to_date, concurrency, status, dates_requested, cancel_requested_at, \
-    started_at, ended_at, created_at FROM load_range_groups";
+    started_at, heartbeat_at, ended_at, created_at FROM load_range_groups";
 
 /// The outcome of registering a range group.
 ///

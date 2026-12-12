@@ -212,7 +212,8 @@ pub async fn delete_upload(pool: &PgPool, owner_id: &str, file_id: Uuid) -> Impo
     Ok(())
 }
 
-fn display_filename(filename: &str) -> String {
+/// Mask long digit runs (account numbers) in a filename for display.
+pub fn display_filename(filename: &str) -> String {
     let chars: Vec<char> = filename.chars().collect();
     let mut out = String::new();
     let mut index = 0;

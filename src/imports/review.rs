@@ -151,6 +151,31 @@ pub async fn save_mapping(
     target_entity_id: Uuid,
 ) -> ImportResult<()> {
     require_session_owner(pool, owner_id, session_id).await?;
+    if !matches!(target_entity_type, "asset" | "portfolio") {
+        return Err(ImportError::Validation(
+            "target_entity_type must be asset or portfolio".to_string(),
+        ));
+    }
+    let exists: bool = match target_entity_type {
+        "asset" => {
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM assets WHERE id = $1)")
+                .bind(target_entity_id)
+                .fetch_one(pool)
+                .await?
+        }
+        "portfolio" => {
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM portfolios WHERE id = $1)")
+                .bind(target_entity_id)
+                .fetch_one(pool)
+                .await?
+        }
+        _ => false,
+    };
+    if !exists {
+        return Err(ImportError::Validation(format!(
+            "target {target_entity_type} {target_entity_id} does not exist"
+        )));
+    }
     sqlx::query(
         r#"INSERT INTO import_mappings
               (id, session_id, source_type, source_key, target_entity_type,
