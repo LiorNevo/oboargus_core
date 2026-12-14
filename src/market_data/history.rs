@@ -1110,6 +1110,8 @@ pub async fn finalize_open_groups(pool: &sqlx::PgPool) -> Result<u64, MarketData
 }
 
 /// Records that a running range group is still making progress.
+///
+/// Implements FR-019 of `specs/034-production-hardening/spec.md`.
 pub async fn touch_load_range_group(
     pool: &sqlx::PgPool,
     group_id: Uuid,

@@ -484,7 +484,7 @@ fn mime_and_record_status_branches() {
 }
 
 #[tokio::test]
-async fn watched_folder_records_duplicates_and_oversize_exceptions() {
+async fn watched_folder_suppresses_same_scan_duplicates_and_records_oversize_exceptions() {
     let _guard = LOCK.lock().await;
     let Some(pool) = pool().await else { return };
     let (identity, recipient) = package::keygen();
@@ -520,7 +520,9 @@ async fn watched_folder_records_duplicates_and_oversize_exceptions() {
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(files, 2, "same-scan duplicate must still be stored");
+    // Identical content in one session is one row: the session content key is
+    // `UNIQUE (session_id, sha256)` and a re-upload is a duplicate, not a new row.
+    assert_eq!(files, 1, "same-scan duplicate must be suppressed");
     let messages: Vec<String> =
         sqlx::query_scalar("SELECT message FROM import_exceptions WHERE session_id = $1")
             .bind(sessions[0].id)
