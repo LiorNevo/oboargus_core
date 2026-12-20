@@ -163,6 +163,9 @@ impl AdapterRegistry {
             crate::imports::adapters::bx_wealth::BxWealthAdapter,
         ));
         registry.register(Arc::new(
+            crate::imports::adapters::bx_wealth_tax::BxWealthTaxAdapter,
+        ));
+        registry.register(Arc::new(
             crate::imports::adapters::investment_breakdown::InvestmentBreakdownAdapter,
         ));
         registry.register(Arc::new(crate::imports::adapters::schwab::SchwabAdapter));
