@@ -24,6 +24,9 @@ pub mod bx_wealth;
 /// Generic multi-source document import platform.
 pub mod imports;
 
+/// Allocation of household holdings to person-level portfolios.
+pub mod portfolio_allocations;
+
 /// Source-agnostic market data interface (see `specs/017-yahoo-data-source/spec.md`).
 pub mod market_data;
 

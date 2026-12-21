@@ -85,6 +85,7 @@ async fn mapped_transaction_writes_a_portfolio_fact_and_unmapped_stays_audited()
         &record.natural_key,
         "portfolio",
         portfolio,
+        None,
     )
     .await
     .unwrap();

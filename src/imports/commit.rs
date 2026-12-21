@@ -40,20 +40,25 @@ pub async fn commit_session(
         .filter(|document| document.status == "excluded")
         .map(|document| document.id)
         .collect();
-    let mappings: HashMap<(String, String), (String, Uuid)> = sqlx::query_as(
-        "SELECT source_type, source_key, target_entity_type, target_entity_id
-         FROM import_mappings WHERE session_id = $1",
-    )
-    .bind(session_id)
-    .fetch_all(pool)
-    .await?
-    .into_iter()
-    .map(
-        |(source_type, source_key, target_type, target_id): (String, String, String, Uuid)| {
-            ((source_type, source_key), (target_type, target_id))
-        },
-    )
-    .collect();
+    let mappings: HashMap<(String, String), (String, Uuid, Option<rust_decimal::Decimal>)> =
+        sqlx::query_as(
+            "SELECT source_type, source_key, target_entity_type, target_entity_id, share
+             FROM import_mappings WHERE session_id = $1",
+        )
+        .bind(session_id)
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .map(
+            |(source_type, source_key, target_type, target_id, share): (
+                String,
+                String,
+                String,
+                Uuid,
+                Option<rust_decimal::Decimal>,
+            )| { ((source_type, source_key), (target_type, target_id, share)) },
+        )
+        .collect();
     let mut counts = CommitCounts::default();
     let commit_id = Uuid::new_v4();
     let mut tx = pool.begin().await?;
@@ -98,7 +103,7 @@ pub async fn commit_session(
         let target = record
             .target_entity_id
             .zip(record.target_entity_type.clone())
-            .or_else(|| mapped.map(|(kind, id)| (*id, kind.clone())));
+            .or_else(|| mapped.map(|(kind, id, _)| (*id, kind.clone())));
         let (target_id, target_type) = match target {
             Some((id, kind)) => (Some(id), Some(kind)),
             None => (None, None),
@@ -110,6 +115,26 @@ pub async fn commit_session(
                 )));
             }
             if write_reference_fact(&mut tx, &record, kind, id).await? {
+                counts.created += 1;
+            }
+        }
+        if record.record_type == "position"
+            && let Some((kind, target_id, Some(share))) =
+                mapped.map(|(kind, id, share)| (kind.clone(), *id, *share))
+            && kind == "portfolio"
+        {
+            let source_row = i32::try_from(counts.records.len() + 2).unwrap_or(2);
+            if crate::portfolio_allocations::apply_position(
+                &mut tx,
+                owner_id,
+                target_id,
+                &record,
+                share,
+                Utc::now(),
+                source_row,
+            )
+            .await?
+            {
                 counts.created += 1;
             }
         }

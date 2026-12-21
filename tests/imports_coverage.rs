@@ -282,13 +282,14 @@ async fn review_decisions_mappings_and_preview() {
             "ABC",
             "portfolio",
             portfolio,
+            None,
         )
         .await
         .unwrap();
     }
     assert!(matches!(
         save_mapping(
-            &pool, "owner-1", session.id, "account", "ABC", "issuer", portfolio
+            &pool, "owner-1", session.id, "account", "ABC", "issuer", portfolio, None
         )
         .await,
         Err(ImportError::Validation(_))
@@ -301,7 +302,8 @@ async fn review_decisions_mappings_and_preview() {
             "account",
             "ABC",
             "portfolio",
-            portfolio
+            portfolio,
+            None
         )
         .await,
         Err(ImportError::NotFound(_))

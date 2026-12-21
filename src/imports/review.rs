@@ -19,6 +19,8 @@ pub struct ImportPreview {
     pub exceptions: Vec<ImportException>,
     pub record_counts: std::collections::BTreeMap<String, u64>,
     pub can_commit: bool,
+    /// Portfolios available as allocation targets during review.
+    pub portfolios: Vec<crate::portfolio_allocations::AllocationTarget>,
 }
 
 /// Load a complete preview.
@@ -49,6 +51,7 @@ pub async fn preview(
         records,
         exceptions,
         record_counts,
+        portfolios: crate::portfolio_allocations::list_targets(pool, owner_id).await?,
     })
 }
 
@@ -141,6 +144,7 @@ pub async fn decide_document(
 }
 
 /// Save one mapping.
+#[allow(clippy::too_many_arguments)]
 pub async fn save_mapping(
     pool: &PgPool,
     owner_id: &str,
@@ -149,6 +153,7 @@ pub async fn save_mapping(
     source_key: &str,
     target_entity_type: &str,
     target_entity_id: Uuid,
+    share: Option<rust_decimal::Decimal>,
 ) -> ImportResult<()> {
     require_session_owner(pool, owner_id, session_id).await?;
     if !matches!(target_entity_type, "asset" | "portfolio") {
@@ -176,14 +181,22 @@ pub async fn save_mapping(
             "target {target_entity_type} {target_entity_id} does not exist"
         )));
     }
+    if let Some(share) = share
+        && !(rust_decimal::Decimal::ZERO..=rust_decimal::Decimal::ONE).contains(&share)
+    {
+        return Err(ImportError::Validation(format!(
+            "allocation share {share} is outside 0..1"
+        )));
+    }
     sqlx::query(
         r#"INSERT INTO import_mappings
               (id, session_id, source_type, source_key, target_entity_type,
-               target_entity_id, confidence, confirmed_by, confirmed_at)
-           VALUES ($1, $2, $3, $4, $5, $6, 1, $7, NOW())
+               target_entity_id, share, confidence, confirmed_by, confirmed_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8, NOW())
            ON CONFLICT (session_id, source_type, source_key) DO UPDATE
            SET target_entity_type = EXCLUDED.target_entity_type,
                target_entity_id = EXCLUDED.target_entity_id,
+               share = EXCLUDED.share,
                confidence = 1, confirmed_by = EXCLUDED.confirmed_by,
                confirmed_at = NOW()"#,
     )
@@ -193,6 +206,7 @@ pub async fn save_mapping(
     .bind(source_key)
     .bind(target_entity_type)
     .bind(target_entity_id)
+    .bind(share)
     .bind(owner_id)
     .execute(pool)
     .await?;

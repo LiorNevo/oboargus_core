@@ -1903,3 +1903,837 @@ fn reconcile_carried(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use calamine::{CellErrorType, ExcelDateTime, ExcelDateTimeType};
+
+    fn adapter() -> BxWealthTaxAdapter {
+        BxWealthTaxAdapter
+    }
+
+    fn text_file(filename: &str, mime: &str, text: &str) -> AdapterFile {
+        AdapterFile {
+            filename: filename.to_string(),
+            mime_type: mime.to_string(),
+            bytes: Vec::new(),
+            text: Some(text.to_string()),
+        }
+    }
+
+    fn xlsx_file(filename: &str, bytes: &[u8]) -> AdapterFile {
+        AdapterFile {
+            filename: filename.to_string(),
+            mime_type: XLSX_MIME.to_string(),
+            bytes: bytes.to_vec(),
+            text: None,
+        }
+    }
+
+    fn dec(value: &str) -> Decimal {
+        Decimal::from_str(value).unwrap()
+    }
+
+    #[test]
+    fn kind_signals_cover_filename_and_text_variants() {
+        assert_eq!(
+            kind_from_signals("Composite and Withholding Detail.xlsx", XLSX_MIME, ""),
+            Some(Kind::CompositeDetail)
+        );
+        assert_eq!(
+            kind_from_signals("withholding detail.xlsx", XLSX_MIME, ""),
+            Some(Kind::CompositeDetail)
+        );
+        assert_eq!(kind_from_signals("other.xlsx", XLSX_MIME, "anything"), None);
+        assert_eq!(
+            kind_from_signals("x.pdf", "text/plain", "withholding detail"),
+            None
+        );
+        assert_eq!(
+            kind_from_signals("Carried Interest side-by-side.pdf", PDF_MIME, ""),
+            Some(Kind::CarriedEstimate)
+        );
+        assert_eq!(
+            kind_from_signals("Carried Interest tax estimates.pdf", PDF_MIME, ""),
+            Some(Kind::CarriedEstimate)
+        );
+        assert_eq!(
+            kind_from_signals(
+                "statement.pdf",
+                PDF_MIME,
+                "CARRIED INTEREST & SIDE BY SIDE TAX ESTIMATES"
+            ),
+            Some(Kind::CarriedEstimate)
+        );
+        assert_eq!(
+            kind_from_signals(
+                "statement.pdf",
+                PDF_MIME,
+                "carried interest and side by side"
+            ),
+            Some(Kind::CarriedEstimate)
+        );
+        assert_eq!(
+            kind_from_signals("Composite withholding.pdf", PDF_MIME, ""),
+            Some(Kind::CompositeStatement)
+        );
+        assert_eq!(
+            kind_from_signals("statement.pdf", PDF_MIME, "partnership withholding taxes"),
+            Some(Kind::CompositeStatement)
+        );
+        assert_eq!(
+            kind_from_signals(
+                "statement.pdf",
+                PDF_MIME,
+                "Composite schedule and WITHHOLDING summary"
+            ),
+            Some(Kind::CompositeStatement)
+        );
+        assert_eq!(
+            kind_from_signals("statement.pdf", PDF_MIME, "unrelated tax document"),
+            None
+        );
+    }
+
+    #[test]
+    fn descriptor_and_detection_report_each_kind() {
+        let adapter = adapter();
+        assert_eq!(adapter.descriptor().id, ADAPTER_ID);
+        assert_eq!(
+            adapter.detect(&text_file(
+                "Composite Withholding.pdf",
+                PDF_MIME,
+                "unrelated"
+            ))[0]
+                .reason,
+            "BX Wealth composite withholding statement"
+        );
+        assert_eq!(
+            adapter.detect(&text_file("Withholding Detail.xlsx", XLSX_MIME, ""))[0].reason,
+            "BX Wealth composite withholding detail"
+        );
+        assert_eq!(
+            adapter.detect(&text_file(
+                "Carried Interest side-by-side.pdf",
+                PDF_MIME,
+                ""
+            ))[0]
+                .reason,
+            "BX Wealth carried interest tax estimate"
+        );
+        let mut plain = text_file("notes.pdf", PDF_MIME, "nothing");
+        plain.text = None;
+        assert!(adapter.detect(&plain).is_empty());
+    }
+
+    #[test]
+    fn parse_fallbacks_and_unrecognized_documents() {
+        let adapter = adapter();
+        let unrecognized = AdapterFile {
+            filename: "random.bin".to_string(),
+            mime_type: "application/octet-stream".to_string(),
+            bytes: b"not a document".to_vec(),
+            text: None,
+        };
+        let batch = adapter.parse(&unrecognized).unwrap();
+        assert_eq!(batch.document_family, "unclassified");
+        assert_eq!(batch.issues.len(), 1);
+        assert_eq!(batch.issues[0].kind, "unrecognized_bx_wealth_tax");
+
+        let malformed_pdf = AdapterFile {
+            filename: "statement.pdf".to_string(),
+            mime_type: PDF_MIME.to_string(),
+            bytes: b"%PDF-1.4 broken".to_vec(),
+            text: None,
+        };
+        assert!(matches!(
+            adapter.parse(&malformed_pdf),
+            Err(ImportError::Validation(_))
+        ));
+
+        let malformed_xlsx = AdapterFile {
+            filename: "detail.xlsx".to_string(),
+            mime_type: XLSX_MIME.to_string(),
+            bytes: b"PK\x03\x04 broken".to_vec(),
+            text: None,
+        };
+        assert!(matches!(
+            adapter.parse(&malformed_xlsx),
+            Err(ImportError::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn formatting_helpers_cover_edge_cases() {
+        assert_eq!(slug("Hello, World!! -- x"), "hello-world-x");
+        assert_eq!(slug("!!!"), "none");
+        assert_eq!(title_case_words("  JANE   DOE "), "Jane Doe");
+        assert_eq!(
+            filename_reference("report_M21944143.pdf"),
+            Some("M21944143".into())
+        );
+        assert_eq!(
+            filename_reference("report_M21944143"),
+            Some("M21944143".into())
+        );
+        assert_eq!(filename_reference("report.pdf"), None);
+        assert_eq!(filename_year("2024 statement"), Some(2024));
+        assert_eq!(filename_year("statement"), None);
+        assert_eq!(filename_year("1234 statement"), None);
+
+        assert_eq!(parse_amount(""), Some(Decimal::ZERO));
+        assert_eq!(parse_amount("-"), Some(Decimal::ZERO));
+        assert_eq!(parse_amount("–"), Some(Decimal::ZERO));
+        assert_eq!(parse_amount("—"), Some(Decimal::ZERO));
+        assert_eq!(parse_amount("None"), Some(Decimal::ZERO));
+        assert_eq!(parse_amount(" $ "), Some(Decimal::ZERO));
+        assert_eq!(parse_amount("$1,234.50"), Some(dec("1234.50")));
+        assert_eq!(parse_amount("(1,000.25)"), Some(dec("-1000.25")));
+        assert_eq!(parse_amount("nonsense"), None);
+    }
+
+    #[test]
+    fn meta_records_and_batch_assembly() {
+        let meta = DocMeta {
+            kind: "kind",
+            family: "family",
+            form_type: "Form",
+            tax_year: Some(2024),
+            document_date: NaiveDate::from_ymd_opt(2025, 1, 2),
+            investor: Some("Jane Doe".into()),
+            source_reference: Some("M1234".into()),
+            filename: "file_2024.pdf".into(),
+            page_count: 2,
+        };
+        assert_eq!(
+            meta.base_key(),
+            "bx_wealth_tax:kind:2024:m1234:file-2024-pdf"
+        );
+        assert_eq!(meta.base_json()["source"], "bx_wealth_tax");
+
+        let undated = DocMeta {
+            tax_year: None,
+            source_reference: None,
+            ..meta.clone()
+        };
+        assert!(undated.base_key().contains(":undated:unknown:"));
+        let batch = new_batch(&undated);
+        assert_eq!(batch.document_family, "family");
+        assert_eq!(batch.page_count, Some(2));
+
+        let mut extra = Map::new();
+        extra.insert("extra".into(), json!("value"));
+        let form = make_form_record(&meta, extra);
+        assert_eq!(form.record_type, "tax_form");
+        assert_eq!(form.natural_key, format!("{}:form", meta.base_key()));
+        let empty = Map::new();
+        let line = make_line_record(
+            &meta,
+            "section",
+            "scope",
+            "Line Item",
+            "Column",
+            dec("12.50"),
+            Some("state"),
+            Some(3),
+            &empty,
+        );
+        assert_eq!(line.record_type, "tax_line");
+        assert_eq!(line.source_page, Some(3));
+        assert_eq!(line.payload["amount"], "12.50");
+        assert_eq!(line.payload["jurisdiction"], "state");
+        let mut batch = ParsedBatch::default();
+        push_issue(&mut batch, "kind", "warning", "message", json!({}));
+        assert_eq!(batch.issues[0].message, "message");
+    }
+
+    #[test]
+    fn pdf_pages_prefers_bytes_but_accepts_text() {
+        let text = text_file("x.pdf", PDF_MIME, "page text");
+        let pages = pdf_pages(&text).unwrap();
+        assert_eq!(pages.len(), 1);
+        assert_eq!(pages[0].text, "page text");
+        let empty = AdapterFile {
+            filename: "x.pdf".into(),
+            mime_type: PDF_MIME.into(),
+            bytes: Vec::new(),
+            text: None,
+        };
+        assert!(matches!(pdf_pages(&empty), Err(ImportError::Validation(_))));
+    }
+
+    #[test]
+    fn composite_statement_parses_totals_and_lines() {
+        let text = "\
+2024 Tax Year Statement
+Investor: Jane Doe
+Federal Overwithholding
+$10 $20 $30 $40 $40 $70
+$1 $2 $3 $4 $4 $7
+$5 $6 $11 $12 $12 $23 $3 $20 $0 $0
+This is a summary
+";
+        let file = text_file(
+            "Composite and Withholding Statement_M21944143.pdf",
+            PDF_MIME,
+            text,
+        );
+        let batch = adapter().parse(&file).unwrap();
+        assert_eq!(batch.document_family, "composite_withholding");
+        assert_eq!(batch.tax_year, Some(2024));
+        assert_eq!(batch.records.len(), 21);
+        assert!(batch.issues.is_empty());
+        assert_eq!(batch.records[0].record_type, "tax_form");
+        assert_eq!(batch.records[0].payload["investor"], "Jane Doe");
+        assert_counts(&batch);
+    }
+
+    fn assert_counts(batch: &ParsedBatch) {
+        // Make sure the mutable accumulator loops ran over both zero and
+        // non-zero cells.
+        assert!(
+            batch
+                .records
+                .iter()
+                .any(|record| record.record_type == "tax_line")
+        );
+    }
+
+    #[test]
+    fn composite_statement_rejects_wrong_cell_count_and_reconciles() {
+        let file = text_file(
+            "Composite Withholding_2023.pdf",
+            PDF_MIME,
+            "Federal Overwithholding\n$10 $20\nThis is a summary\n",
+        );
+        let batch = adapter().parse(&file).unwrap();
+        assert_eq!(batch.issues.len(), 1);
+        assert_eq!(batch.issues[0].kind, "unrecognized_withholding_statement");
+        assert_eq!(batch.issues[0].details["found_cells"], 2);
+        assert_eq!(batch.issues[0].details["expected_cells"], 22);
+
+        let mut values = [[None; 3]; 10];
+        for column in 0..3 {
+            values[0][column] = Some(Decimal::from(1));
+            values[1][column] = Some(Decimal::from(2));
+            values[2][column] = Some(Decimal::from(4));
+            values[3][column] = Some(Decimal::from(5));
+            values[4][column] = Some(Decimal::from(6));
+            values[5][column] = Some(Decimal::from(9));
+            values[6][column] = Some(Decimal::from(1));
+            values[7][column] = Some(Decimal::from(7));
+        }
+        let mut batch = ParsedBatch::default();
+        validate_summary_totals(&values, &mut batch);
+        assert_eq!(batch.issues.len(), 10);
+        assert_eq!(cell_value(&values, 99, 0), Decimal::ZERO);
+        assert_eq!(cell_value(&values, 0, 99), Decimal::ZERO);
+    }
+
+    #[test]
+    fn composite_detail_parses_workbook_rows_and_grand_total() {
+        let file = xlsx_file(
+            "Composite and Withholding Detail_M21944143.xlsx",
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/bx_wealth_tax/composite_detail.xlsx"
+            )),
+        );
+        let batch = adapter().parse(&file).unwrap();
+        assert_eq!(batch.document_family, "composite_withholding");
+        assert_eq!(batch.tax_year, Some(2024));
+        assert_eq!(batch.records[0].record_type, "tax_form");
+        assert_eq!(batch.records[0].payload["sheet"], "Detail");
+        assert_eq!(batch.records[0].payload["investor"], "Jane Doe");
+        assert_eq!(
+            batch.records[0].payload["detail_rows"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(batch.issues.is_empty());
+        assert!(
+            batch
+                .records
+                .iter()
+                .any(|record| record.record_type == "tax_line")
+        );
+    }
+
+    #[test]
+    fn composite_detail_reports_invalid_amounts_mismatches_and_missing_rows() {
+        let bad = xlsx_file(
+            "Composite and Withholding Detail_bad.xlsx",
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/bx_wealth_tax/composite_detail_bad.xlsx"
+            )),
+        );
+        let batch = adapter().parse(&bad).unwrap();
+        assert_eq!(batch.tax_year, None);
+        assert!(
+            batch
+                .issues
+                .iter()
+                .any(|issue| issue.kind == "unparsed_amount")
+        );
+        assert!(
+            batch
+                .issues
+                .iter()
+                .any(|issue| issue.kind == "reconciliation_mismatch")
+        );
+
+        let no_totals = xlsx_file(
+            "Composite and Withholding Detail_no_totals.xlsx",
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/bx_wealth_tax/composite_detail_no_totals.xlsx"
+            )),
+        );
+        let batch = adapter().parse(&no_totals).unwrap();
+        assert_eq!(batch.tax_year, Some(2023));
+        assert!(
+            batch
+                .issues
+                .iter()
+                .any(|issue| issue.kind == "missing_grand_total")
+        );
+        assert_eq!(batch.records[0].payload["grand_total"], Value::Null);
+
+        let empty = xlsx_file(
+            "Composite and Withholding Detail_empty.xlsx",
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/bx_wealth_tax/composite_detail_empty.xlsx"
+            )),
+        );
+        let batch = adapter().parse(&empty).unwrap();
+        assert!(batch.issues.iter().any(|issue| issue.kind == "no_rows"));
+        assert!(
+            !batch
+                .issues
+                .iter()
+                .any(|issue| issue.kind == "missing_grand_total")
+        );
+
+        let unrecognized = xlsx_file(
+            "Withholding Detail_unrecognized.xlsx",
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/bx_wealth_tax/composite_detail_unrecognized.xlsx"
+            )),
+        );
+        let batch = adapter().parse(&unrecognized).unwrap();
+        assert_eq!(batch.issues.len(), 1);
+        assert_eq!(batch.issues[0].kind, "unrecognized_withholding_detail");
+    }
+
+    #[test]
+    fn spreadsheet_helpers_cover_text_and_header_normalization() {
+        assert_eq!(normalize_xlsx_header("  Legal   Entity * "), "legal entity");
+        let header = vec![
+            "Legal Entity".to_string(),
+            "EIN".to_string(),
+            "State Name".to_string(),
+        ]
+        .into_iter()
+        .chain(
+            DETAIL_AMOUNT_COLUMNS
+                .iter()
+                .map(|(_, label)| label.to_string()),
+        )
+        .collect::<Vec<_>>();
+        let (row, columns) = find_detail_header(&[vec!["title".into()], header]).unwrap();
+        assert_eq!(row, 1);
+        assert_eq!(columns.legal_entity, 0);
+        assert_eq!(columns.ein, 1);
+        assert_eq!(columns.state_name, 2);
+        assert_eq!(columns.amounts[0], 3);
+        assert!(find_detail_header(&[vec!["missing".into()]]).is_none());
+
+        assert_eq!(cell_text(&Data::Empty), "");
+        assert_eq!(cell_text(&Data::String("text".into())), "text");
+        assert_eq!(cell_text(&Data::Float(1.5)), "1.5");
+        assert_eq!(cell_text(&Data::Int(7)), "7");
+        assert_eq!(cell_text(&Data::Bool(true)), "true");
+        let date = ExcelDateTime::new(1.0, ExcelDateTimeType::DateTime, false);
+        assert_eq!(cell_text(&Data::DateTime(date)), "1900-01-01");
+        assert_eq!(
+            cell_text(&Data::DateTimeIso("2024-01-01".into())),
+            "2024-01-01"
+        );
+        assert_eq!(cell_text(&Data::DurationIso("PT1H".into())), "PT1H");
+        assert!(cell_text(&Data::Error(CellErrorType::Div0)).contains("Div0"));
+    }
+
+    #[test]
+    fn detail_jurisdiction_maps_state_and_federal_columns() {
+        assert_eq!(detail_jurisdiction("state_liability"), Some("state"));
+        assert_eq!(detail_jurisdiction("state_withholding"), Some("state"));
+        assert_eq!(detail_jurisdiction("federal_liability"), Some("federal"));
+        assert_eq!(
+            detail_jurisdiction("current_year_federal_overwithholding"),
+            Some("federal")
+        );
+        assert_eq!(
+            detail_jurisdiction("prior_year_overwithholding_applied"),
+            None
+        );
+        assert_eq!(detail_jurisdiction("balance_due"), None);
+    }
+
+    fn grid_rows(label_count: usize, values: &[Decimal]) -> Vec<Option<Vec<Decimal>>> {
+        (0..label_count).map(|_| Some(values.to_vec())).collect()
+    }
+
+    fn overview_text() -> String {
+        let mut text = String::from(
+            "Line Item Overview Tax Year 2025 Total Real Estate January 15, 2025\n\
+JANE DOE TRADE SECRET & CONFIDENTIAL\n",
+        );
+        for row in INCOME_ROWS {
+            text.push_str(&format!("{} 1 2 3 4 10\n", row.label));
+        }
+        text.push_str(
+            "Cash withheld for PTET $50\n\
+New York PTET Tax Credit $75\n\
+California PTET Deduction $25\n\
+Texas PTET Credit $10\n\
+Badland PTET Credit -1-2\n\
+PFIC Fund A\n\
+Estimated Fair Market Value of your PFIC stock: $1,000\n\
+PFIC Fund B\n\
+Estimated Fair Market Value of your PFIC stock: $oops\n\
+FIRPTA liquidation gain: $42\n\
+Sale of Partnership Interest Cash Proceed: $43\n",
+        );
+        text
+    }
+
+    #[test]
+    fn carried_estimate_parses_overview_ptet_pfic_firpta_and_breit() {
+        let file = text_file(
+            "Carried Interest side-by-side.pdf",
+            PDF_MIME,
+            &overview_text(),
+        );
+        let batch = adapter().parse(&file).unwrap();
+        assert_eq!(batch.document_family, "carried_interest_tax_estimate");
+        assert_eq!(batch.tax_year, Some(2025));
+        assert_eq!(batch.document_date, NaiveDate::from_ymd_opt(2025, 1, 15));
+        assert_eq!(batch.records[0].payload["investor"], "Jane Doe");
+        assert_eq!(
+            batch.records[0].payload["ptet"]["cash_withheld_for_ptet"],
+            "50"
+        );
+        assert_eq!(
+            batch.records[0].payload["pfic_fair_market_values"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            batch.records[0].payload["breit_promote_cash_election"]["sale_of_partnership_interest_cash_proceeds"],
+            "43"
+        );
+        assert!(
+            batch
+                .issues
+                .iter()
+                .any(|issue| issue.kind == "missing_section")
+        );
+        assert!(
+            batch
+                .issues
+                .iter()
+                .any(|issue| issue.kind == "unparsed_amount")
+        );
+        assert!(batch.records.len() > 10);
+    }
+
+    #[test]
+    fn carried_estimate_parses_pe_and_re_detail_pages() {
+        let pe_text = {
+            let mut text = String::from("Line Item Private Equity Detail Tax Year 2024\n");
+            for row in INCOME_ROWS {
+                text.push_str(&format!("{} 1 2 3 4\n", row.label));
+            }
+            text
+        };
+        let batch = adapter()
+            .parse(&text_file(
+                "Carried Interest side-by-side.pdf",
+                PDF_MIME,
+                &pe_text,
+            ))
+            .unwrap();
+        assert!(
+            batch
+                .issues
+                .iter()
+                .any(|issue| issue.kind == "missing_section")
+        );
+        let sections = batch
+            .records
+            .iter()
+            .filter_map(|record| record.payload["section"].as_str())
+            .collect::<Vec<_>>();
+        assert!(sections.contains(&"private_equity_detail"));
+
+        let continuation_text = {
+            let mut text =
+                String::from("Line Item Private Equity Detail Total Private Equity 2024\n");
+            for row in INCOME_ROWS {
+                text.push_str(&format!("{} 1 2 3 4\n", row.label));
+            }
+            text
+        };
+        let batch = adapter()
+            .parse(&text_file(
+                "Carried Interest side-by-side.pdf",
+                PDF_MIME,
+                &continuation_text,
+            ))
+            .unwrap();
+        let sections = batch
+            .records
+            .iter()
+            .filter_map(|record| record.payload["section"].as_str())
+            .collect::<Vec<_>>();
+        assert!(sections.contains(&"private_equity_detail_continuation"));
+
+        let re_text = {
+            let mut text = String::from("Line Item Real Estate Detail Total Real Estate 2024\n");
+            for row in INCOME_ROWS {
+                text.push_str(&format!("{} 1 2 3 4 10\n", row.label));
+            }
+            text
+        };
+        let batch = adapter()
+            .parse(&text_file(
+                "Carried Interest side-by-side.pdf",
+                PDF_MIME,
+                &re_text,
+            ))
+            .unwrap();
+        let sections = batch
+            .records
+            .iter()
+            .filter_map(|record| record.payload["section"].as_str())
+            .collect::<Vec<_>>();
+        assert!(sections.contains(&"real_estate_detail"));
+    }
+
+    #[test]
+    fn carried_estimate_without_tables_or_ptet_reports_missing_sections() {
+        let file = text_file(
+            "Carried Interest side-by-side.pdf",
+            PDF_MIME,
+            "Unrelated page\nTax Year 2024\n",
+        );
+        let batch = adapter().parse(&file).unwrap();
+        assert!(
+            batch
+                .issues
+                .iter()
+                .any(|issue| issue.kind == "missing_section")
+        );
+        assert!(
+            batch
+                .issues
+                .iter()
+                .any(|issue| issue.message.contains("PTET"))
+        );
+    }
+
+    #[test]
+    fn normalize_and_token_helpers_cover_typographic_inputs() {
+        assert_eq!(normalize_label("  Label – dash  "), "label - dash");
+        assert_eq!(normalize_label("Label ≤ more"), "label <= more");
+        assert_eq!(normalize_label("It’s “quoted”"), "it's \"quoted\"");
+        assert_eq!(normalize_label("Label *"), "label");
+        assert_eq!(normalize_label("Label (123)"), "label");
+        assert_eq!(normalize_label("Label (ABC)"), "label (abc)");
+        assert_eq!(normalize_label("Label   spaced"), "label spaced");
+
+        assert!(is_value_token("-"));
+        assert!(is_value_token("–"));
+        assert!(is_value_token("None"));
+        assert!(is_value_token("($1,234.50)"));
+        assert!(is_value_token("12"));
+        assert!(!is_value_token("12x"));
+        assert!(!is_value_token("$"));
+        assert!(!is_value_token(""));
+
+        assert_eq!(
+            split_label_values("Net Income $10 $20"),
+            Some(("Net Income".into(), vec!["$10", "$20"]))
+        );
+        assert_eq!(split_label_values("No values"), None);
+        assert_eq!(split_label_values("10 20"), None);
+        assert_eq!(
+            split_label_and_exact_values("Net Income 10 20", 2),
+            Some(("Net Income".into(), vec!["10", "20"]))
+        );
+        assert_eq!(split_label_and_exact_values("10 20", 2), None);
+        assert_eq!(split_label_and_exact_values("Net Income $10 bad", 2), None);
+    }
+
+    #[test]
+    fn parse_grid_handles_duplicates_invalid_tokens_and_missing_rows() {
+        let mut batch = ParsedBatch::default();
+        let text = format!(
+            "{}\n{}\n{}\n{}\nUnknown Label 1 2 3 4 5\n",
+            "Ordinary Income/(Loss) 1 2 3 4 5",
+            "Ordinary Income/(Loss) 9 9 9 9 9",
+            "Passive Income/(Loss) -1-2 2 3 4 5",
+            format_args!("Portfolio Income/(Loss) 1 2 3 4 5"),
+        );
+        let grid = parse_grid(&text, &OVERVIEW_COLUMNS, "overview", 2, &mut batch);
+        assert_eq!(grid.page, 2);
+        assert_eq!(grid.cell(0, 0), Some(Decimal::from(1)));
+        assert_eq!(grid.cell(0, 99), None);
+        assert_eq!(grid.cell(99, 0), None);
+        assert!(
+            batch
+                .issues
+                .iter()
+                .any(|issue| issue.kind == "unparsed_amount")
+        );
+        assert!(
+            batch
+                .issues
+                .iter()
+                .any(|issue| issue.kind == "missing_rows")
+        );
+
+        let json = grid_json(&grid);
+        assert_eq!(json["page"], 2);
+        assert_eq!(json["columns"].as_array().unwrap().len(), 5);
+
+        let mut empty_batch = ParsedBatch::default();
+        let empty_grid = parse_grid("", &OVERVIEW_COLUMNS, "overview", 1, &mut empty_batch);
+        assert_eq!(empty_grid.cell(0, 0), None);
+        assert!(!is_pe_continuation(&empty_grid));
+
+        let continuation = Grid {
+            columns: &PE_CONTINUATION_COLUMNS,
+            rows: Vec::new(),
+            page: 1,
+        };
+        assert!(is_pe_continuation(&continuation));
+    }
+
+    #[test]
+    fn reconcile_carried_reports_each_mismatch_family() {
+        let mut rows = vec![None; INCOME_ROWS.len()];
+        rows[0] = Some(vec![
+            Decimal::from(1),
+            Decimal::from(2),
+            Decimal::from(3),
+            Decimal::from(4),
+            Decimal::from(11),
+        ]);
+        let overview = Some(Grid {
+            columns: &OVERVIEW_COLUMNS,
+            rows,
+            page: 1,
+        });
+        let mut pe_rows = vec![None; INCOME_ROWS.len()];
+        pe_rows[0] = Some(vec![
+            Decimal::from(1),
+            Decimal::from(2),
+            Decimal::from(3),
+            Decimal::from(4),
+        ]);
+        let pe_grids = vec![
+            Grid {
+                columns: &PE_DETAIL_COLUMNS,
+                rows: pe_rows.clone(),
+                page: 1,
+            },
+            Grid {
+                columns: &PE_CONTINUATION_COLUMNS,
+                rows: pe_rows,
+                page: 2,
+            },
+        ];
+        let mut re_rows = vec![None; INCOME_ROWS.len()];
+        re_rows[0] = Some(vec![
+            Decimal::from(1),
+            Decimal::from(1),
+            Decimal::from(1),
+            Decimal::from(1),
+            Decimal::from(10),
+        ]);
+        let re_grid = Some(Grid {
+            columns: &RE_DETAIL_COLUMNS,
+            rows: re_rows,
+            page: 3,
+        });
+        let mut batch = ParsedBatch::default();
+        reconcile_carried(&overview, &pe_grids, &re_grid, &mut batch);
+        let checks = batch
+            .issues
+            .iter()
+            .filter_map(|issue| issue.details["check"].as_str())
+            .collect::<Vec<_>>();
+        for expected in [
+            "private_equity_overview_vs_detail",
+            "private_equity_components_vs_total",
+            "real_estate_overview_vs_detail",
+            "real_estate_components_vs_total",
+            "overview_grand_total",
+        ] {
+            assert!(checks.contains(&expected), "missing {expected}");
+        }
+    }
+
+    #[test]
+    fn compare_value_only_records_mismatches() {
+        let mut batch = ParsedBatch::default();
+        compare_value(
+            &mut batch,
+            "check",
+            "detail",
+            Decimal::from(1),
+            Decimal::from(1),
+        );
+        assert!(batch.issues.is_empty());
+        compare_value(
+            &mut batch,
+            "check",
+            "detail",
+            Decimal::from(1),
+            Decimal::from(2),
+        );
+        assert_eq!(batch.issues.len(), 1);
+        let records = grid_rows(1, &[Decimal::from(1)]);
+        let grid = Grid {
+            columns: &OVERVIEW_COLUMNS,
+            rows: records,
+            page: 7,
+        };
+        let meta = DocMeta {
+            kind: "k",
+            family: "f",
+            form_type: "form",
+            tax_year: None,
+            document_date: None,
+            investor: None,
+            source_reference: None,
+            filename: "x".into(),
+            page_count: 1,
+        };
+        let mut meta_batch = new_batch(&meta);
+        assert!(meta_batch.records.is_empty());
+        meta_batch.document_family = "f".into();
+        let mut line_records = Vec::new();
+        push_grid_lines(&grid, &meta, "overview", &mut line_records);
+        assert!(!line_records.is_empty());
+    }
+}

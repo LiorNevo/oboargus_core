@@ -426,6 +426,10 @@ async fn process_claimed_session(
                 continue;
             }
         };
+        if adapter.descriptor().id == "investment_breakdown" {
+            crate::portfolio_allocations::ensure_portfolios(pool, owner_id, chrono::Utc::now())
+                .await?;
+        }
         crate::imports::adapter::register_descriptor(pool, adapter.descriptor()).await?;
         used_adapters.insert(
             adapter.descriptor().id.clone(),

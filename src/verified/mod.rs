@@ -29,6 +29,19 @@ pub fn day_offsets(count: u64) -> (offsets: Vec<u64>)
     offsets
 }
 
+/// Whether a holdings share in basis points is within `0..=100` and leaves a
+/// non-negative realized share after the 20-point realized offset.
+pub fn valid_share_basis_points(share_bp: u64) -> (valid: bool)
+    ensures
+        valid == (20 <= share_bp && share_bp <= 100),
+{
+    if share_bp < 20 {
+        false
+    } else {
+        share_bp <= 100
+    }
+}
+
 } // verus!
 
 #[cfg(test)]
@@ -40,5 +53,13 @@ mod tests {
         assert_eq!(day_offsets(0), Vec::<u64>::new());
         assert_eq!(day_offsets(1), vec![0]);
         assert_eq!(day_offsets(4), vec![0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn allocation_share_bounds_hold() {
+        assert!(!valid_share_basis_points(19));
+        assert!(valid_share_basis_points(20));
+        assert!(valid_share_basis_points(100));
+        assert!(!valid_share_basis_points(101));
     }
 }
