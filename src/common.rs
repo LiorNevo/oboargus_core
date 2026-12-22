@@ -70,6 +70,8 @@ pub(crate) fn env_lock() -> std::sync::MutexGuard<'static, ()> {
 
 /// All high-level tables, in dependency order.
 const TABLES: &[&str] = &[
+    // MCP invocation audit (spec 046).
+    "mcp_tool_invocations",
     // Generic import platform (spec 040). Children first.
     "import_commits",
     "import_mappings",

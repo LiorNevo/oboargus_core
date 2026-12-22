@@ -42,6 +42,18 @@ pub fn valid_share_basis_points(share_bp: u64) -> (valid: bool)
     }
 }
 
+/// Whether an ASCII code is allowed in an MCP tool name: lowercase letter,
+/// digit, or underscore.
+#[allow(clippy::manual_range_contains)]
+pub fn valid_mcp_tool_name_code(code: u64) -> (valid: bool)
+    ensures
+        valid == ((97 <= code && code <= 122)
+            || (48 <= code && code <= 57)
+            || code == 95),
+{
+    (97 <= code && code <= 122) || (48 <= code && code <= 57) || code == 95
+}
+
 } // verus!
 
 #[cfg(test)]
@@ -53,6 +65,28 @@ mod tests {
         assert_eq!(day_offsets(0), Vec::<u64>::new());
         assert_eq!(day_offsets(1), vec![0]);
         assert_eq!(day_offsets(4), vec![0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn mcp_tool_name_codes_are_restricted_to_snake_case() {
+        for code in [
+            b'a' as u64,
+            b'z' as u64,
+            b'0' as u64,
+            b'9' as u64,
+            b'_' as u64,
+        ] {
+            assert!(valid_mcp_tool_name_code(code));
+        }
+        for code in [
+            b'A' as u64,
+            b'-' as u64,
+            b'.' as u64,
+            b' ' as u64,
+            b'/' as u64,
+        ] {
+            assert!(!valid_mcp_tool_name_code(code));
+        }
     }
 
     #[test]
