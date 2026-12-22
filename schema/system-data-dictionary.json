@@ -1,5 +1,92 @@
 {
   "$defs": {
+    "AllocationHolding": {
+      "additionalProperties": false,
+      "description": "A shared-interest holding allocated from a source portfolio to a recipient portfolio.",
+      "properties": {
+        "fund_code": {
+          "minLength": 1,
+          "type": "string",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "holdings_share": {
+          "pattern": "^-?(?:0|[1-9][0-9]{0,19})(?:\\.[0-9]{1,18})?$",
+          "type": "string",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-minimum": "0",
+          "x-obolargus-writable": false
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "knowledge_at": {
+          "format": "date-time",
+          "type": "string",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "owner_id": {
+          "minLength": 1,
+          "type": "string",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "portfolio_id": {
+          "format": "uuid",
+          "type": "string",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "realized_share": {
+          "pattern": "^-?(?:0|[1-9][0-9]{0,19})(?:\\.[0-9]{1,18})?$",
+          "type": "string",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-minimum": "0",
+          "x-obolargus-writable": false
+        },
+        "source_portfolio_id": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        }
+      },
+      "required": [
+        "fund_code",
+        "holdings_share",
+        "id",
+        "knowledge_at",
+        "owner_id",
+        "portfolio_id",
+        "realized_share"
+      ],
+      "type": "object",
+      "x-obolargus-entity": "AllocationHolding",
+      "x-obolargus-table": "allocation_holdings"
+    },
     "Asset": {
       "additionalProperties": false,
       "description": "A legal instrument (a governing document or book-entry record) that creates or evidences rights over an underlying thing or cash flow; documents and terms associated with it are facts about the asset.",
@@ -145,6 +232,104 @@
       "type": "object",
       "x-obolargus-entity": "AssetIdentifier",
       "x-obolargus-table": "asset_identifiers"
+    },
+    "BxDocument": {
+      "additionalProperties": false,
+      "description": "A BX Wealth corpus document linked optionally to its owning portfolio.",
+      "properties": {
+        "document_family": {
+          "minLength": 1,
+          "type": "string",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "owner_id": {
+          "minLength": 1,
+          "type": "string",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "portfolio_id": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        }
+      },
+      "required": [
+        "document_family",
+        "id",
+        "owner_id"
+      ],
+      "type": "object",
+      "x-obolargus-entity": "BxDocument",
+      "x-obolargus-table": "bx_documents"
+    },
+    "BxTaxRecord": {
+      "additionalProperties": false,
+      "description": "A BX Wealth tax record linked optionally to its owning portfolio.",
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "type": "string",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "owner_id": {
+          "minLength": 1,
+          "type": "string",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "portfolio_id": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "tax_year": {
+          "minimum": 2000,
+          "type": "integer",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        }
+      },
+      "required": [
+        "id",
+        "owner_id",
+        "tax_year"
+      ],
+      "type": "object",
+      "x-obolargus-entity": "BxTaxRecord",
+      "x-obolargus-table": "bx_tax_records"
     },
     "Event": {
       "additionalProperties": false,
@@ -1272,6 +1457,113 @@
       "format": "date-time",
       "type": "string"
     },
+    "ImportDocument": {
+      "additionalProperties": false,
+      "description": "A staged document in an import session with an optional portfolio association.",
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "type": "string",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "portfolio_id": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "session_id": {
+          "format": "uuid",
+          "type": "string",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "status": {
+          "minLength": 1,
+          "type": "string",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        }
+      },
+      "required": [
+        "id",
+        "session_id",
+        "status"
+      ],
+      "type": "object",
+      "x-obolargus-entity": "ImportDocument",
+      "x-obolargus-table": "import_documents"
+    },
+    "ImportSession": {
+      "additionalProperties": false,
+      "description": "One owner-scoped document import session and its destination portfolio.",
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "type": "string",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "destination_portfolio_id": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "owner_id": {
+          "minLength": 1,
+          "type": "string",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "status": {
+          "minLength": 1,
+          "type": "string",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        }
+      },
+      "required": [
+        "created_at",
+        "id",
+        "owner_id",
+        "status"
+      ],
+      "type": "object",
+      "x-obolargus-entity": "ImportSession",
+      "x-obolargus-table": "import_sessions"
+    },
     "Issuer": {
       "additionalProperties": false,
       "description": "The legal entity that issues or guarantees assets.",
@@ -1704,6 +1996,111 @@
       "type": "object",
       "x-obolargus-entity": "Portfolio",
       "x-obolargus-table": "portfolios"
+    },
+    "PortfolioTreeNode": {
+      "additionalProperties": false,
+      "description": "Owner-scoped metadata placing a portfolio in the unified three-root hierarchy.",
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "type": "string",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "inception_date": {
+          "format": "date",
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "is_system": {
+          "type": "boolean",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "node_kind": {
+          "enum": [
+            "root",
+            "starter",
+            "portfolio"
+          ],
+          "type": "string",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "owner_id": {
+          "minLength": 1,
+          "type": "string",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "portfolio_id": {
+          "format": "uuid",
+          "type": "string",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "root_key": {
+          "enum": [
+            "nevo_family",
+            "ariela",
+            "nadav"
+          ],
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "sort_order": {
+          "minimum": 0,
+          "type": "integer",
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        },
+        "starter_key": {
+          "minLength": 1,
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-obolargus-aggregates": [
+            "none"
+          ],
+          "x-obolargus-writable": false
+        }
+      },
+      "required": [
+        "created_at",
+        "is_system",
+        "node_kind",
+        "owner_id",
+        "portfolio_id",
+        "sort_order"
+      ],
+      "type": "object",
+      "x-obolargus-entity": "PortfolioTreeNode",
+      "x-obolargus-table": "portfolio_tree_nodes"
     },
     "Position": {
       "additionalProperties": false,

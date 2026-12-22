@@ -23,12 +23,79 @@ pub async fn apply_position(
     known_at: DateTime<Utc>,
     source_row: i32,
 ) -> ImportResult<bool> {
+    apply_position_inner(
+        tx,
+        owner_id,
+        None,
+        portfolio_id,
+        record,
+        share,
+        known_at,
+        source_row,
+    )
+    .await
+}
+
+/// Turn one mapped position into allocation rows with an explicit source.
+#[allow(clippy::too_many_arguments)]
+pub async fn apply_position_with_source(
+    tx: &mut PgConnection,
+    owner_id: &str,
+    source_portfolio_id: Uuid,
+    portfolio_id: Uuid,
+    record: &ImportRecord,
+    share: Decimal,
+    known_at: DateTime<Utc>,
+    source_row: i32,
+) -> ImportResult<bool> {
+    if source_portfolio_id == portfolio_id {
+        return Err(ImportError::Validation(
+            "allocation source and recipient must differ".to_string(),
+        ));
+    }
+    apply_position_inner(
+        tx,
+        owner_id,
+        Some(source_portfolio_id),
+        portfolio_id,
+        record,
+        share,
+        known_at,
+        source_row,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn apply_position_inner(
+    tx: &mut PgConnection,
+    owner_id: &str,
+    source_portfolio_id: Option<Uuid>,
+    portfolio_id: Uuid,
+    record: &ImportRecord,
+    share: Decimal,
+    known_at: DateTime<Utc>,
+    source_row: i32,
+) -> ImportResult<bool> {
     if !(Decimal::ZERO..=Decimal::ONE).contains(&share) {
         return Err(ImportError::Validation(format!(
             "allocation share {share} is outside 0..1"
         )));
     }
-    let realized_share = share - decimal(REALIZED_OFFSET).unwrap_or(Decimal::ZERO);
+    if source_portfolio_id.is_some_and(|source_id| source_id == portfolio_id) {
+        return Err(ImportError::Validation(
+            "allocation source and recipient must differ".to_string(),
+        ));
+    }
+    ensure_owner_portfolio(tx, owner_id, portfolio_id).await?;
+    if let Some(source_id) = source_portfolio_id {
+        ensure_owner_portfolio(tx, owner_id, source_id).await?;
+    }
+    let realized_share = if share.is_zero() {
+        Decimal::ZERO
+    } else {
+        share - decimal(REALIZED_OFFSET).unwrap_or(Decimal::ZERO)
+    };
     if realized_share < Decimal::ZERO {
         return Err(ImportError::Validation(format!(
             "realized share for {share} would be negative"
@@ -58,16 +125,17 @@ pub async fn apply_position(
 
     let inserted = sqlx::query(
         r#"INSERT INTO allocation_holdings
-              (id, owner_id, portfolio_id, source_type, business_unit, fund_code,
+              (id, owner_id, portfolio_id, source_portfolio_id, source_type, business_unit, fund_code,
                investment_name, investment_date, call_date,
                household_capital_invested, holdings_share, realized_share,
                source_row, natural_key, knowledge_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
            ON CONFLICT (owner_id, natural_key) DO NOTHING"#,
     )
     .bind(Uuid::new_v4())
     .bind(owner_id)
     .bind(portfolio_id)
+    .bind(source_portfolio_id)
     .bind(SOURCE_TYPE)
     .bind(text("business_unit"))
     .bind(text("fund_code"))
@@ -170,5 +238,42 @@ async fn write_datapoint(
     .bind(&source)
     .execute(&mut *tx)
     .await?;
+    Ok(())
+}
+
+async fn ensure_owner_portfolio(
+    tx: &mut PgConnection,
+    owner_id: &str,
+    portfolio_id: Uuid,
+) -> ImportResult<()> {
+    let has_tree: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM portfolio_tree_nodes WHERE owner_id = $1)")
+            .bind(owner_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    let valid: bool = if has_tree {
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM portfolio_tree_nodes
+             WHERE owner_id = $1 AND portfolio_id = $2)",
+        )
+        .bind(owner_id)
+        .bind(portfolio_id)
+        .fetch_one(&mut *tx)
+        .await?
+    } else {
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM portfolios
+             WHERE id = $1 AND (created_by = $2 OR created_by = 'bx-wealth-primary'))",
+        )
+        .bind(portfolio_id)
+        .bind(owner_id)
+        .fetch_one(&mut *tx)
+        .await?
+    };
+    if !valid {
+        return Err(ImportError::Validation(
+            "allocation portfolio does not exist in the owner tree".to_string(),
+        ));
+    }
     Ok(())
 }

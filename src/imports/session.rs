@@ -16,6 +16,7 @@ use crate::imports::storage::{StorageConfig, read_upload, store_upload};
 pub struct ImportSession {
     pub id: Uuid,
     pub owner_id: String,
+    pub destination_portfolio_id: Option<Uuid>,
     pub adapter_id: Option<String>,
     pub adapter_version: Option<String>,
     pub kind: String,
@@ -75,6 +76,7 @@ pub struct ImportDocument {
     pub jurisdiction: Option<String>,
     pub extraction_status: String,
     pub page_count: Option<i32>,
+    pub portfolio_id: Option<Uuid>,
     pub status: String,
     pub reason: Option<String>,
     pub created_at: DateTime<Utc>,
@@ -125,18 +127,33 @@ pub async fn create_session(
     kind: &str,
     adapter_id: Option<&str>,
 ) -> ImportResult<ImportSession> {
+    create_session_with_destination(pool, owner_id, kind, adapter_id, None).await
+}
+
+/// Create a session with an optional destination portfolio.
+pub async fn create_session_with_destination(
+    pool: &PgPool,
+    owner_id: &str,
+    kind: &str,
+    adapter_id: Option<&str>,
+    destination_portfolio_id: Option<Uuid>,
+) -> ImportResult<ImportSession> {
     if let Some(id) = adapter_id {
         let adapter = AdapterRegistry::built_in().require(id)?;
         crate::imports::adapter::register_descriptor(pool, adapter.descriptor()).await?;
     }
+    if let Some(destination) = destination_portfolio_id {
+        crate::imports::assignment::validate_portfolio_target(pool, owner_id, destination).await?;
+    }
     let id = Uuid::new_v4();
     sqlx::query(
         r#"INSERT INTO import_sessions
-              (id, owner_id, adapter_id, kind, status, phase, inputs, started_at)
-           VALUES ($1, $2, $3, $4, 'created', 'upload', '{}'::jsonb, NOW())"#,
+              (id, owner_id, destination_portfolio_id, adapter_id, kind, status, phase, inputs, started_at)
+           VALUES ($1, $2, $3, $4, $5, 'created', 'upload', '{}'::jsonb, NOW())"#,
     )
     .bind(id)
     .bind(owner_id)
+    .bind(destination_portfolio_id)
     .bind(adapter_id)
     .bind(kind)
     .execute(pool)
@@ -144,10 +161,41 @@ pub async fn create_session(
     get_session(pool, owner_id, id).await
 }
 
+/// Set or clear the destination portfolio for an editable session.
+pub async fn set_session_destination(
+    pool: &PgPool,
+    owner_id: &str,
+    session_id: Uuid,
+    portfolio_id: Option<Uuid>,
+) -> ImportResult<ImportSession> {
+    let session = get_session(pool, owner_id, session_id).await?;
+    if !matches!(
+        session.status.as_str(),
+        "created" | "review" | "partial" | "failed"
+    ) {
+        return Err(ImportError::Conflict(format!(
+            "session {session_id} cannot change destination"
+        )));
+    }
+    if let Some(destination) = portfolio_id {
+        crate::imports::assignment::validate_portfolio_target(pool, owner_id, destination).await?;
+    }
+    sqlx::query(
+        "UPDATE import_sessions SET destination_portfolio_id = $3
+         WHERE id = $1 AND owner_id = $2",
+    )
+    .bind(session_id)
+    .bind(owner_id)
+    .bind(portfolio_id)
+    .execute(pool)
+    .await?;
+    get_session(pool, owner_id, session_id).await
+}
+
 /// Get one session scoped to its owner.
 pub async fn get_session(pool: &PgPool, owner_id: &str, id: Uuid) -> ImportResult<ImportSession> {
     sqlx::query_as::<_, ImportSession>(
-        r#"SELECT id, owner_id, adapter_id, adapter_version, kind, status, phase,
+        r#"SELECT id, owner_id, destination_portfolio_id, adapter_id, adapter_version, kind, status, phase,
                   inputs, counts, totals, error, started_at, ended_at, created_at
            FROM import_sessions WHERE id = $1 AND owner_id = $2"#,
     )
@@ -166,7 +214,7 @@ pub async fn list_sessions(
     offset: i64,
 ) -> ImportResult<Vec<ImportSession>> {
     Ok(sqlx::query_as::<_, ImportSession>(
-        r#"SELECT id, owner_id, adapter_id, adapter_version, kind, status, phase,
+        r#"SELECT id, owner_id, destination_portfolio_id, adapter_id, adapter_version, kind, status, phase,
                   inputs, counts, totals, error, started_at, ended_at, created_at
            FROM import_sessions WHERE owner_id = $1
            ORDER BY created_at DESC LIMIT $2 OFFSET $3"#,
@@ -210,7 +258,7 @@ pub async fn list_documents(pool: &PgPool, session_id: Uuid) -> ImportResult<Vec
     Ok(sqlx::query_as::<_, ImportDocument>(
         r#"SELECT id, session_id, file_id, document_family, document_date,
                   period_start, period_end, tax_year, fund_code, jurisdiction,
-                  extraction_status, page_count, status, reason, created_at
+                  extraction_status, page_count, portfolio_id, status, reason, created_at
            FROM import_documents WHERE session_id = $1 ORDER BY created_at"#,
     )
     .bind(session_id)

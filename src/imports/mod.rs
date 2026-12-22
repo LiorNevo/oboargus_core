@@ -7,6 +7,7 @@
 
 pub mod adapter;
 pub mod adapters;
+pub mod assignment;
 pub mod canonical;
 pub mod commit;
 pub mod detect;
@@ -21,7 +22,7 @@ pub use canonical::{CanonicalRecord, CommitReport, ImportIssue, MappingSuggestio
 pub use error::{ImportError, ImportResult};
 pub use session::{
     ImportDocument, ImportException, ImportFile, ImportRecord, ImportSession, create_session,
-    get_session, list_documents, list_exceptions, list_files, list_records, list_sessions,
-    process_session, scan_watched_folder,
+    create_session_with_destination, get_session, list_documents, list_exceptions, list_files,
+    list_records, list_sessions, process_session, scan_watched_folder, set_session_destination,
 };
 pub use storage::{StorageConfig, StoredUpload, delete_upload, read_upload, store_upload};

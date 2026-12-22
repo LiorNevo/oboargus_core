@@ -145,6 +145,7 @@ const TABLES: &[&str] = &[
     "data_sources",
     "assets",
     "issuers",
+    "portfolio_tree_nodes",
     "portfolios",
     // Automation tables (spec 030). The automation integration tests
     // create flows/runs with fixed names, so leaving these rows behind

@@ -19,8 +19,14 @@ pub struct ImportPreview {
     pub exceptions: Vec<ImportException>,
     pub record_counts: std::collections::BTreeMap<String, u64>,
     pub can_commit: bool,
-    /// Portfolios available as allocation targets during review.
-    pub portfolios: Vec<crate::portfolio_allocations::AllocationTarget>,
+    /// Destination portfolio chosen for the load.
+    pub destination_portfolio_id: Option<Uuid>,
+    /// Portfolios available as destinations during review.
+    pub portfolios: Vec<crate::portfolio_tree::PortfolioTarget>,
+    /// Per-record destination assignment projection.
+    pub record_assignments: Vec<crate::portfolio_tree::RecordAssignment>,
+    /// Reasons commit is currently blocked.
+    pub commit_blockers: Vec<String>,
 }
 
 /// Load a complete preview.
@@ -41,17 +47,46 @@ pub async fn preview(
     let blocking = exceptions
         .iter()
         .any(|exception| exception.status == "open" && exception.severity == "blocking");
+    let portals = crate::imports::assignment::list_targets(pool, owner_id).await?;
+    let mappings = crate::imports::assignment::load_mappings(pool, session_id).await?;
+    let excluded_docs: std::collections::HashSet<Uuid> = documents
+        .iter()
+        .filter(|document| document.status == "excluded")
+        .map(|document| document.id)
+        .collect();
+    let active_records: Vec<ImportRecord> = records
+        .iter()
+        .filter(|record| {
+            record
+                .document_id
+                .is_none_or(|id| !excluded_docs.contains(&id))
+        })
+        .cloned()
+        .collect();
+    let (record_assignments, commit_blockers) = crate::imports::assignment::compute_assignments(
+        &active_records,
+        session.destination_portfolio_id,
+        &mappings,
+        &portals,
+    );
+    let tree_exists = crate::imports::assignment::owner_has_tree(pool, owner_id).await?;
+    let blockers_enforced = tree_exists || session.destination_portfolio_id.is_some();
+    let blocked_by_destination = blockers_enforced && !commit_blockers.is_empty();
     Ok(ImportPreview {
         can_commit: !blocking
+            && !blocked_by_destination
             && !records.is_empty()
             && matches!(session.status.as_str(), "review" | "partial"),
+        destination_portfolio_id: session.destination_portfolio_id,
         session,
         files,
         documents,
         records,
         exceptions,
         record_counts,
-        portfolios: crate::portfolio_allocations::list_targets(pool, owner_id).await?,
+        portfolios: portals,
+        record_assignments,
+        commit_blockers,
     })
 }
 
@@ -180,6 +215,10 @@ pub async fn save_mapping(
         return Err(ImportError::Validation(format!(
             "target {target_entity_type} {target_entity_id} does not exist"
         )));
+    }
+    if target_entity_type == "portfolio" {
+        crate::imports::assignment::validate_portfolio_target(pool, owner_id, target_entity_id)
+            .await?;
     }
     if let Some(share) = share
         && !(rust_decimal::Decimal::ZERO..=rust_decimal::Decimal::ONE).contains(&share)

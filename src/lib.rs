@@ -27,6 +27,9 @@ pub mod imports;
 /// Allocation of household holdings to person-level portfolios.
 pub mod portfolio_allocations;
 
+/// Unified owner-scoped portfolio tree, valuation, and tree maintenance.
+pub mod portfolio_tree;
+
 /// Source-agnostic market data interface (see `specs/017-yahoo-data-source/spec.md`).
 pub mod market_data;
 

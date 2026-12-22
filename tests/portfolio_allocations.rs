@@ -4,9 +4,6 @@ use std::str::FromStr;
 
 use chrono::{DateTime, Utc};
 use obolargus_core::bx_wealth::migrations::package;
-use obolargus_core::bx_wealth::valuation::{
-    allocation_fund_totals_at, allocation_trees_at, combine_holdings_tree,
-};
 use obolargus_core::common::tx_pool;
 use obolargus_core::imports::adapter::AdapterRegistry;
 use obolargus_core::imports::commit::commit_session;
@@ -21,7 +18,7 @@ use obolargus_core::portfolio_allocations::{
     HOLDINGS_SHARE, REALIZED_OFFSET, REALIZED_SHARE, apply_position, ensure_portfolios,
     list_targets,
 };
-use obolargus_core::temporal::positions::{Coverage, ResolvedPortfolio};
+use obolargus_core::portfolio_tree::{PortfolioNode, ensure_portfolio_tree, resolve_tree_at};
 use obolargus_core::temporal::{KnownAt, ValidAt};
 use rust_decimal::Decimal;
 use serde_json::json;
@@ -384,189 +381,104 @@ async fn seed_allocation(pool: &PgPool, owner: &str, known_at: DateTime<Utc>) ->
     sub.portfolio_id
 }
 
+fn find_named<'a>(nodes: &'a [PortfolioNode], name: &str) -> Option<&'a PortfolioNode> {
+    for node in nodes {
+        if node.name == name {
+            return Some(node);
+        }
+        if let Some(found) = find_named(&node.children, name) {
+            return Some(found);
+        }
+    }
+    None
+}
+
 #[tokio::test]
-async fn allocation_trees_at_reads_latest_valuation_and_remaining_capital() {
+async fn unified_tree_reads_latest_allocation_valuation_and_remaining_capital() {
     let Some((pool, guard)) = tx_pool().await else {
         return;
     };
     let owner = "owner-alloc-read";
     let known_at = instant("2026-02-01T00:00:00Z");
     let sub_id = seed_allocation(&pool, owner, known_at).await;
+    ensure_portfolio_tree(&pool, owner, false, known_at)
+        .await
+        .expect("tree");
     let valid = ValidAt::new(instant("2025-03-31T00:00:00Z")).expect("valid");
     let cutoff = KnownAt::new(instant("2026-03-01T00:00:00Z")).expect("known");
 
-    let trees = allocation_trees_at(&pool, owner, valid, Some(cutoff))
+    let tree = resolve_tree_at(&pool, owner, valid, Some(cutoff))
         .await
-        .expect("trees");
-    assert_eq!(trees.len(), 1);
-    let root = &trees[0];
-    assert_eq!(root.name, "Nadav");
-    assert_eq!(root.value, Some(dec("1050")));
-    assert_eq!(root.value_source.as_deref(), Some("aggregate"));
-    assert_eq!(root.coverage, Coverage::Complete);
-    assert_eq!(root.children.len(), 1);
-    let child = &root.children[0];
+        .expect("tree");
+    assert_eq!(tree.roots.len(), 3);
+    let nadav = tree
+        .roots
+        .iter()
+        .find(|root| root.name == "Nadav")
+        .expect("Nadav root");
+    assert_eq!(nadav.value.as_deref(), Some("1050"));
+    assert_eq!(nadav.coverage, "partial");
+    let child = find_named(&nadav.children, "Private Equity").expect("Private Equity");
     assert_eq!(child.portfolio_id, sub_id);
-    assert_eq!(child.name, "Private Equity");
-    assert_eq!(child.value, Some(dec("1050")));
+    assert_eq!(child.value.as_deref(), Some("1050"));
     assert_eq!(child.value_source.as_deref(), Some("allocation"));
-    assert_eq!(child.remaining_capital, Some(dec("700")));
-    assert_eq!(child.coverage, Coverage::Complete);
-    assert_eq!(child.value_as_of, Some(valid.as_datetime()));
-    assert_eq!(child.known_at, Some(known_at));
+    assert_eq!(child.remaining_invested_capital.as_deref(), Some("700"));
+    assert_eq!(child.coverage, "complete");
+    assert_eq!(
+        child.value_as_of.as_deref(),
+        Some(instant("2025-03-31T00:00:00Z").to_rfc3339().as_str())
+    );
+    assert_eq!(
+        child.known_at.as_deref(),
+        Some(known_at.to_rfc3339().as_str())
+    );
+    assert_eq!(child.allocations.len(), 1);
+    assert_eq!(child.allocations[0].share, "0.7");
+    assert_eq!(child.allocations[0].value.as_deref(), Some("1050"));
 
-    // Later knowledge excludes the valuation but not the remaining capital.
+    // Earlier knowledge excludes the valuation but not the remaining capital.
     let early = KnownAt::new(instant("2025-06-01T00:00:00Z")).expect("known");
-    let early_trees = allocation_trees_at(&pool, owner, valid, Some(early))
+    let early_tree = resolve_tree_at(&pool, owner, valid, Some(early))
         .await
-        .expect("early trees");
-    let early_child = &early_trees[0].children[0];
+        .expect("early tree");
+    let early_nadav = early_tree
+        .roots
+        .iter()
+        .find(|root| root.name == "Nadav")
+        .expect("Nadav root");
+    assert_eq!(early_nadav.value, None);
+    assert_eq!(early_nadav.coverage, "none");
+    let early_child = find_named(&early_nadav.children, "Private Equity").expect("child");
     assert_eq!(early_child.value, None);
-    assert_eq!(early_child.coverage, Coverage::None);
-    assert_eq!(early_child.remaining_capital, Some(dec("700")));
+    assert_eq!(early_child.coverage, "none");
+    assert_eq!(
+        early_child.remaining_invested_capital.as_deref(),
+        Some("700")
+    );
 
     // A valid date before the holding still reports no value.
     let before = ValidAt::new(instant("2025-03-30T00:00:00Z")).expect("valid");
-    let before_trees = allocation_trees_at(&pool, owner, before, None)
+    let before_tree = resolve_tree_at(&pool, owner, before, None)
         .await
-        .expect("before trees");
-    assert_eq!(before_trees[0].value, None);
-    assert_eq!(before_trees[0].coverage, Coverage::None);
-    assert!(before_trees[0].children[0].remaining_capital.is_some());
-
-    // Unrelated owner has no allocation trees.
-    let empty = allocation_trees_at(&pool, "other-owner", valid, None)
-        .await
-        .expect("empty trees");
-    assert!(empty.is_empty());
-    guard.cleanup().await;
-}
-
-fn resolved_node(
-    portfolio_id: Uuid,
-    name: &str,
-    node_kind: &str,
-    fund_code: Option<&str>,
-    value: Option<Decimal>,
-    remaining_capital: Option<Decimal>,
-    children: Vec<ResolvedPortfolio>,
-) -> ResolvedPortfolio {
-    ResolvedPortfolio {
-        portfolio_id,
-        name: name.to_string(),
-        parent_id: None,
-        node_kind: node_kind.to_string(),
-        strategy: None,
-        fund_code: fund_code.map(str::to_string),
-        status: "active".to_string(),
-        value,
-        value_source: Some(if children.is_empty() {
-            "valuation".to_string()
-        } else {
-            "aggregate".to_string()
-        }),
-        value_as_of: children.is_empty().then(|| instant("2026-02-01T00:00:00Z")),
-        known_at: children.is_empty().then(|| instant("2026-02-01T00:00:00Z")),
-        remaining_capital,
-        coverage: if value.is_some() {
-            Coverage::Complete
-        } else {
-            Coverage::None
-        },
-        unpriced_children: Vec::new(),
-        unpriced_names: Vec::new(),
-        components: Vec::new(),
-        children,
-    }
-}
-
-#[tokio::test]
-async fn combine_holdings_tree_carves_out_nadav_value_from_lior_fund() {
-    let Some((pool, guard)) = tx_pool().await else {
-        return;
-    };
-    let owner = "owner-alloc-combine";
-    let known_at = instant("2026-02-01T00:00:00Z");
-    ensure_portfolios(&pool, owner, known_at)
-        .await
-        .expect("ensure");
-    let sub = list_targets(&pool, owner)
-        .await
-        .expect("targets")
-        .into_iter()
-        .find(|target| target.kind == "sub_portfolio")
-        .expect("sub");
-    let record = position_record(owner, known_at);
-    let mut tx = pool.begin().await.expect("tx");
-    apply_position(
-        &mut tx,
-        owner,
-        sub.portfolio_id,
-        &record,
-        dec(HOLDINGS_SHARE),
-        known_at,
-        4,
-    )
-    .await
-    .expect("apply");
-    tx.commit().await.expect("commit");
-
-    let valid = ValidAt::new(instant("2025-03-31T00:00:00Z")).expect("valid");
-    let by_fund = allocation_fund_totals_at(&pool, owner, valid, None)
-        .await
-        .expect("fund totals");
-    let (allocated, remaining) = by_fund.get("BXG").expect("BXG allocation");
-    assert_eq!(*allocated, Some(dec("1050")));
-    assert_eq!(*remaining, dec("700"));
-
-    let fund = resolved_node(
-        Uuid::new_v4(),
-        "7 Brew BXG Common Equity",
-        "fund",
-        Some("BXG"),
-        Some(dec("5000")),
-        Some(dec("3000")),
-        Vec::new(),
+        .expect("before tree");
+    let before_nadav = before_tree
+        .roots
+        .iter()
+        .find(|root| root.name == "Nadav")
+        .expect("Nadav root");
+    assert_eq!(before_nadav.value, None);
+    assert_eq!(before_nadav.coverage, "none");
+    let before_child = find_named(&before_nadav.children, "Private Equity").expect("child");
+    assert_eq!(
+        before_child.remaining_invested_capital.as_deref(),
+        Some("700")
     );
-    let strategy = resolved_node(
-        Uuid::new_v4(),
-        "Growth Equity",
-        "strategy",
-        None,
-        Some(dec("5000")),
-        None,
-        vec![fund],
-    );
-    let household = resolved_node(
-        Uuid::new_v4(),
-        "BX Wealth — Lior Nevo",
-        "root",
-        None,
-        Some(dec("5000")),
-        None,
-        vec![strategy],
-    );
-    let trees = allocation_trees_at(&pool, owner, valid, None)
+
+    // Unrelated owner has their own three empty roots, never this allocation.
+    let empty = resolve_tree_at(&pool, "other-owner", valid, None)
         .await
-        .expect("trees");
-    let combined = combine_holdings_tree(household, trees, &by_fund);
-    assert_eq!(combined.name, "BX Wealth Holdings");
-    assert_eq!(combined.node_kind, "holding");
-    assert_eq!(combined.value, Some(dec("5000")));
-    assert_eq!(combined.children.len(), 2);
-    let lior = &combined.children[0];
-    assert_eq!(lior.name, "Lior");
-    assert_eq!(lior.node_kind, "person");
-    assert_eq!(lior.value, Some(dec("3950")));
-    assert_eq!(lior.children[0].value, Some(dec("3950")));
-    let lior_fund = &lior.children[0].children[0];
-    assert_eq!(lior_fund.value, Some(dec("3950")));
-    assert_eq!(lior_fund.remaining_capital, Some(dec("2300")));
-    let nadav = &combined.children[1];
-    assert_eq!(nadav.name, "Nadav");
-    assert_eq!(nadav.parent_id, Some(combined.portfolio_id));
-    assert_eq!(nadav.value, Some(dec("1050")));
-    assert_eq!(combined.value, Some(dec("5000")));
+        .expect("empty tree");
+    assert!(empty.roots.iter().all(|root| root.value.is_none()));
     guard.cleanup().await;
 }
 
@@ -610,9 +522,12 @@ async fn investment_breakdown_import_creates_targets_and_commits_allocation() {
     .await
     .expect("process");
     assert_eq!(processed.status, "review");
+    ensure_portfolio_tree(&pool, owner, false, known_at)
+        .await
+        .expect("tree after legacy portfolios");
 
     let staged = preview(&pool, owner, session.id).await.expect("preview");
-    assert_eq!(staged.portfolios.len(), 2);
+    assert!(staged.portfolios.len() > 2);
     assert!(
         staged
             .portfolios
@@ -628,7 +543,7 @@ async fn investment_breakdown_import_creates_targets_and_commits_allocation() {
     let sub = staged
         .portfolios
         .iter()
-        .find(|target| target.kind == "sub_portfolio")
+        .find(|target| target.name == "Private Equity")
         .expect("sub target");
     let record = staged
         .records
@@ -691,10 +606,23 @@ async fn investment_breakdown_import_creates_targets_and_commits_allocation() {
     assert_eq!(point_count, 2);
 
     let valid = ValidAt::new(instant("2025-03-31T00:00:00Z")).expect("valid");
-    let trees = allocation_trees_at(&pool, owner, valid, None)
+    let tree = resolve_tree_at(&pool, owner, valid, None)
         .await
-        .expect("trees");
-    assert_eq!(trees[0].value, Some(dec("1050")));
+        .expect("tree");
+    let nadav = tree
+        .roots
+        .iter()
+        .find(|root| root.name == "Nadav")
+        .expect("Nadav root");
+    assert_eq!(nadav.value.as_deref(), Some("1050"));
+    let private_equity = find_named(&nadav.children, "Private Equity").expect("Private Equity");
+    assert_eq!(private_equity.value.as_deref(), Some("1050"));
+    assert!(
+        private_equity
+            .allocations
+            .iter()
+            .all(|entry| entry.share == "0.7")
+    );
 
     // Commit time is independent of the setup instant; keep this assertion
     // explicit so a future clock change in the commit path is visible.

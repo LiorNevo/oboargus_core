@@ -11,4 +11,4 @@ pub use entity::{
     AllocationTarget, BENEFICIARY, HOLDINGS_SHARE, PERSON_PORTFOLIO, REALIZED_OFFSET,
     REALIZED_SHARE, SOURCE_TYPE, SUB_PORTFOLIO,
 };
-pub use write::apply_position;
+pub use write::{apply_position, apply_position_with_source};

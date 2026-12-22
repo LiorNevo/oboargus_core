@@ -54,6 +54,23 @@ pub fn valid_mcp_tool_name_code(code: u64) -> (valid: bool)
     (97 <= code && code <= 122) || (48 <= code && code <= 57) || code == 95
 }
 
+/// Whether a root ordinal is within the three fixed portfolio tree roots.
+pub fn valid_portfolio_root_ordinal(ordinal: u64) -> (valid: bool)
+    ensures
+        valid == (ordinal < 3),
+{
+    ordinal < 3
+}
+
+/// Whether a trimmed portfolio name has a character count in `1..=200`.
+#[allow(clippy::manual_range_contains)]
+pub fn valid_portfolio_name_length(length: u64) -> (valid: bool)
+    ensures
+        valid == (1 <= length && length <= 200),
+{
+    1 <= length && length <= 200
+}
+
 } // verus!
 
 #[cfg(test)]
@@ -95,5 +112,16 @@ mod tests {
         assert!(valid_share_basis_points(20));
         assert!(valid_share_basis_points(100));
         assert!(!valid_share_basis_points(101));
+    }
+
+    #[test]
+    fn portfolio_tree_bounds_hold() {
+        assert!(valid_portfolio_root_ordinal(0));
+        assert!(valid_portfolio_root_ordinal(2));
+        assert!(!valid_portfolio_root_ordinal(3));
+        assert!(!valid_portfolio_name_length(0));
+        assert!(valid_portfolio_name_length(1));
+        assert!(valid_portfolio_name_length(200));
+        assert!(!valid_portfolio_name_length(201));
     }
 }

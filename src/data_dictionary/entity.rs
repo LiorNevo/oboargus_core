@@ -88,6 +88,12 @@ fn table_name(entity: &str) -> &'static str {
         "FactType" => "fact_types",
         "FactField" => "fact_type_fields",
         "MarketObservation" => "market_observations",
+        "PortfolioTreeNode" => "portfolio_tree_nodes",
+        "ImportSession" => "import_sessions",
+        "AllocationHolding" => "allocation_holdings",
+        "ImportDocument" => "import_documents",
+        "BxDocument" => "bx_documents",
+        "BxTaxRecord" => "bx_tax_records",
         _ => "unknown",
     }
 }

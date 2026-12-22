@@ -1,11 +1,11 @@
 //! BX Wealth temporal valuation tests.
 
 use chrono::{DateTime, Utc};
+use obolargus_core::bx_wealth::id::BX_WEALTH_OWNER_SENTINEL;
 use obolargus_core::bx_wealth::temporal_backfill::project_bx_temporal;
-use obolargus_core::bx_wealth::valuation::bx_wealth_tree_at;
 use obolargus_core::common::tx_pool;
 use obolargus_core::domain::id::DomainId;
-use obolargus_core::temporal::positions::Coverage;
+use obolargus_core::portfolio_tree::{PortfolioNode, ensure_portfolio_tree, resolve_tree_at};
 use obolargus_core::temporal::{KnownAt, ValidAt};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -21,6 +21,22 @@ fn valid(raw: &str) -> ValidAt {
 
 fn known(raw: &str) -> KnownAt {
     KnownAt::new(raw.parse::<DateTime<Utc>>().expect("instant")).expect("known")
+}
+
+async fn bx_node(pool: &PgPool, valid_at: ValidAt, known_at: Option<KnownAt>) -> PortfolioNode {
+    let tree = resolve_tree_at(pool, "owner-test", valid_at, known_at)
+        .await
+        .expect("tree");
+    let nevo = tree
+        .roots
+        .iter()
+        .find(|root| root.name == "Nevo Family")
+        .expect("Nevo Family root");
+    nevo.children
+        .iter()
+        .find(|child| child.name == "BX Wealth")
+        .cloned()
+        .expect("BX Wealth starter")
 }
 
 struct Fixture {
@@ -95,12 +111,13 @@ async fn seed(pool: &PgPool) -> Fixture {
         sqlx::query(
             "INSERT INTO bx_wealth_portfolios
                  (portfolio_id, owner_id, node_kind, strategy, fund_id, sort_order, status)
-             VALUES ($1, 'owner-test', $2, $3, $4, 0, 'active')",
+             VALUES ($1, $5, $2, $3, $4, 0, 'active')",
         )
         .bind(id)
         .bind(kind)
         .bind(strategy_value)
         .bind(fund_value)
+        .bind(BX_WEALTH_OWNER_SENTINEL)
         .execute(pool)
         .await
         .expect("bx portfolio");
@@ -179,6 +196,9 @@ async fn seed(pool: &PgPool) -> Fixture {
     .await
     .expect("market");
     project_bx_temporal(pool).await.expect("projection");
+    ensure_portfolio_tree(pool, "owner-test", true, Utc::now())
+        .await
+        .expect("bootstrap unified tree");
     Fixture {
         root,
         fund_portfolio,
@@ -192,25 +212,16 @@ async fn bx_tree_uses_latest_price_and_aggregates_children() {
         return;
     };
     let fixture = seed(&pool).await;
-    let root = bx_wealth_tree_at(&pool, "owner-test", valid("2026-12-10"), None)
-        .await
-        .expect("tree")
-        .expect("root");
+    let root = bx_node(&pool, valid("2026-12-10"), None).await;
     assert_eq!(root.portfolio_id, fixture.root);
-    assert_eq!(
-        root.value.map(|value| value.normalize().to_string()),
-        Some("397070".to_string())
-    );
-    assert_eq!(root.coverage, Coverage::Complete);
+    assert_eq!(root.value.clone(), Some("397070".to_string()));
+    assert_eq!(root.coverage, "complete");
     let bx_units = root
         .children
         .iter()
         .find(|child| child.portfolio_id == fixture.bx_units)
         .expect("bx units");
-    assert_eq!(
-        bx_units.value.map(|value| value.normalize().to_string()),
-        Some("331370".to_string())
-    );
+    assert_eq!(bx_units.value.clone(), Some("331370".to_string()));
     assert_eq!(bx_units.value_source.as_deref(), Some("market_price"));
 
     guard.cleanup().await;
@@ -222,23 +233,14 @@ async fn bx_tree_uses_reported_nav_before_market_close() {
         return;
     };
     let fixture = seed(&pool).await;
-    let root = bx_wealth_tree_at(&pool, "owner-test", valid("2026-10-15"), None)
-        .await
-        .expect("tree")
-        .expect("root");
-    assert_eq!(
-        root.value.map(|value| value.normalize().to_string()),
-        Some("371580".to_string())
-    );
+    let root = bx_node(&pool, valid("2026-10-15"), None).await;
+    assert_eq!(root.value.clone(), Some("371580".to_string()));
     let bx_units = root
         .children
         .iter()
         .find(|child| child.portfolio_id == fixture.bx_units)
         .expect("bx units");
-    assert_eq!(
-        bx_units.value.map(|value| value.normalize().to_string()),
-        Some("305880".to_string())
-    );
+    assert_eq!(bx_units.value.clone(), Some("305880".to_string()));
     assert_eq!(bx_units.value_source.as_deref(), Some("nav"));
 
     guard.cleanup().await;
@@ -250,19 +252,13 @@ async fn bx_tree_excludes_later_knowledge_from_as_known_view() {
         return;
     };
     let fixture = seed(&pool).await;
-    let root = bx_wealth_tree_at(
+    let root = bx_node(
         &pool,
-        "owner-test",
         valid("2026-12-10"),
         Some(known("2026-11-01T00:00:00Z")),
     )
-    .await
-    .expect("tree")
-    .expect("root");
-    assert_eq!(
-        root.value.map(|value| value.normalize().to_string()),
-        Some("371580".to_string())
-    );
+    .await;
+    assert_eq!(root.value.clone(), Some("371580".to_string()));
     let bx_units = root
         .children
         .iter()
@@ -287,14 +283,8 @@ async fn bx_tree_hides_nodes_with_a_later_known_inception() {
     .await
     .expect("inception");
 
-    let root = bx_wealth_tree_at(&pool, "owner-test", valid("2026-12-10"), None)
-        .await
-        .expect("tree")
-        .expect("root");
-    assert_eq!(
-        root.value.map(|value| value.normalize().to_string()),
-        Some("65700".to_string())
-    );
+    let root = bx_node(&pool, valid("2026-12-10"), None).await;
+    assert_eq!(root.value.clone(), Some("65700".to_string()));
     assert!(
         root.children
             .iter()
@@ -306,10 +296,7 @@ async fn bx_tree_hides_nodes_with_a_later_known_inception() {
         .execute(&pool)
         .await
         .expect("clear inception");
-    let root = bx_wealth_tree_at(&pool, "owner-test", valid("2026-12-10"), None)
-        .await
-        .expect("tree")
-        .expect("root");
+    let root = bx_node(&pool, valid("2026-12-10"), None).await;
     assert!(
         root.children
             .iter()
@@ -347,15 +334,9 @@ async fn bx_tree_reports_partial_coverage_for_an_unpriced_holding() {
     .await
     .expect("position");
 
-    let root = bx_wealth_tree_at(&pool, "owner-test", valid("2026-12-10"), None)
-        .await
-        .expect("tree")
-        .expect("root");
-    assert_eq!(
-        root.value.map(|value| value.normalize().to_string()),
-        Some("397070".to_string())
-    );
-    assert_eq!(root.coverage, Coverage::Partial);
+    let root = bx_node(&pool, valid("2026-12-10"), None).await;
+    assert_eq!(root.value.clone(), Some("397070".to_string()));
+    assert_eq!(root.coverage, "partial");
     assert_eq!(root.unpriced_children, vec![second_asset]);
     assert_eq!(root.unpriced_names, vec!["Unpriced asset"]);
 
@@ -389,28 +370,16 @@ async fn bx_tree_prefers_a_later_restatement_and_hides_it_from_as_known() {
     .await
     .expect("restatement");
 
-    let latest = bx_wealth_tree_at(&pool, "owner-test", valid("2026-12-10"), None)
-        .await
-        .expect("tree")
-        .expect("root");
-    assert_eq!(
-        latest.value.map(|value| value.normalize().to_string()),
-        Some("401370".to_string())
-    );
+    let latest = bx_node(&pool, valid("2026-12-10"), None).await;
+    assert_eq!(latest.value.clone(), Some("401370".to_string()));
 
-    let earlier = bx_wealth_tree_at(
+    let earlier = bx_node(
         &pool,
-        "owner-test",
         valid("2026-12-10"),
         Some(known("2026-11-15T00:00:00Z")),
     )
-    .await
-    .expect("tree")
-    .expect("root");
-    assert_eq!(
-        earlier.value.map(|value| value.normalize().to_string()),
-        Some("371580".to_string())
-    );
+    .await;
+    assert_eq!(earlier.value.clone(), Some("371580".to_string()));
 
     guard.cleanup().await;
 }
@@ -421,12 +390,9 @@ async fn bx_tree_reports_no_value_before_first_datapoint() {
         return;
     };
     let _fixture = seed(&pool).await;
-    let root = bx_wealth_tree_at(&pool, "owner-test", valid("2026-09-29"), None)
-        .await
-        .expect("tree")
-        .expect("root");
+    let root = bx_node(&pool, valid("2026-09-29"), None).await;
     assert!(root.value.is_none());
-    assert_eq!(root.coverage, Coverage::None);
+    assert_eq!(root.coverage, "none");
 
     guard.cleanup().await;
 }

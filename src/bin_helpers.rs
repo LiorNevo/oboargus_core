@@ -93,6 +93,7 @@ pub const TABLES: &[&str] = &[
     "data_sources",
     "assets",
     "issuers",
+    "portfolio_tree_nodes",
     "portfolios",
     // Automation tables (spec 030). Child rows first so the truncate
     // stays correct even without `CASCADE`.
