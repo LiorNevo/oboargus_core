@@ -147,6 +147,15 @@ fn summarize_arguments(tool_id: &str, arguments: &Value) -> String {
             parts.join(", ")
         }
         "market_data.load" => format!("identifier: {}, date: {}", pick("identifier"), pick("date")),
+        "mcp.call" => {
+            let tool = pick("tool");
+            let args = arguments
+                .get("arguments")
+                .map(Value::to_string)
+                .unwrap_or_else(|| "{}".to_string());
+            let preview: String = args.chars().take(160).collect();
+            format!("tool: {tool}, arguments: {preview}")
+        }
         _ => "action requested".to_string(),
     }
 }
@@ -222,6 +231,20 @@ fn default_specs() -> Vec<ToolSpec> {
                 vec![],
             ),
         },
+        ToolSpec {
+            id: "mcp.call",
+            version: 1,
+            display_name: "Call an Obolargus MCP tool",
+            description: "Invoke one tool exposed by the Obolargus MCP service. Pass its exact MCP tool name and its arguments object; the service validates the tool schema and enforces the signed-in user's authorization.",
+            risk: ToolRisk::Write,
+            parameters: closed(
+                json!({
+                    "tool": { "type": "string", "minLength": 1, "maxLength": 100 },
+                    "arguments": { "type": "object" }
+                }),
+                vec!["tool", "arguments"],
+            ),
+        },
     ]
 }
 
@@ -293,7 +316,34 @@ mod tests {
         let spec = catalog.get("assets.search").expect("tool");
         assert_eq!(spec.spec_hash(), spec.spec_hash());
         assert!(catalog.get("nope").is_none());
-        assert_eq!(catalog.specs().len(), 4);
+        assert_eq!(catalog.specs().len(), 5);
+    }
+
+    #[test]
+    fn mcp_call_tool_validates_and_summarizes_target_tool() {
+        let catalog = ToolCatalog::new(&[]).expect("catalog");
+        let spec = catalog.get("mcp.call").expect("mcp.call");
+        assert!(spec.description.contains("MCP"));
+        assert_eq!(spec.risk, ToolRisk::Write);
+        assert!(
+            catalog
+                .validate(
+                    "mcp.call",
+                    &json!({"tool": "asset_search", "arguments": {"q": "AAPL"}})
+                )
+                .is_ok()
+        );
+        assert!(
+            catalog
+                .validate("mcp.call", &json!({"tool": "asset_search"}))
+                .is_err()
+        );
+        let summary = spec.summarize(&json!({
+            "tool": "asset_search",
+            "arguments": {"q": "AAPL"}
+        }));
+        assert!(summary.contains("tool: asset_search"));
+        assert!(summary.contains("AAPL"));
     }
 
     #[test]

@@ -96,7 +96,7 @@ impl MarketDataConfig {
                 )));
             }
             match source.provider_type.as_str() {
-                "yahoo_finance" => {}
+                "yahoo_finance" | "charles_schwab" => {}
                 other => {
                     return Err(MarketDataProviderError::Validation(format!(
                         "MARKET_DATA_SOURCES[{idx}].provider_type '{other}' is unknown"
@@ -277,6 +277,29 @@ impl DataSourceConfig {
         }
     }
 
+    /// The default Charles Schwab source shape. Credentials live in
+    /// `CHARLES_SCHWAB_CLIENT_ID`/`CHARLES_SCHWAB_CLIENT_SECRET`; this is
+    /// added automatically when both are present unless overridden.
+    ///
+    /// Implements FR-001 / FR-002 of `specs/049-charles-schwab-data-source/spec.md`.
+    pub fn default_charles_schwab() -> Self {
+        Self {
+            source_id: "charles_schwab".to_string(),
+            display_name: "Charles Schwab".to_string(),
+            provider_type: "charles_schwab".to_string(),
+            enabled: true,
+            priority: 5,
+            supported_schemes: vec!["TICKER".into(), "TICKER:*".into()],
+            supported_data_domains: vec!["market_data".into()],
+            supported_fact_types: vec!["market_price".into()],
+            rate_limit_per_minute: Some(60),
+            api_key_env_var: None,
+            user_agent: Some("obolargus/0.1.0 (+https://obolargus.example)".into()),
+            timeout_seconds: Some(30),
+            retry: RetryConfig::default(),
+        }
+    }
+
     /// Validates this source alone (used by the registry's `new()` for
     /// per-source checks).
     ///
@@ -327,6 +350,22 @@ mod tests {
     fn default_market_data_config_passes_validation() {
         let config = MarketDataConfig::default();
         assert_eq!(config.validate(), Ok(()));
+    }
+
+    #[test]
+    fn default_charles_schwab_source_shape_is_valid_and_before_yahoo() {
+        let schwab = DataSourceConfig::default_charles_schwab();
+        assert_eq!(schwab.source_id, "charles_schwab");
+        assert_eq!(schwab.provider_type, "charles_schwab");
+        assert_eq!(schwab.priority, 5);
+        assert!(schwab.priority < DataSourceConfig::default_yahoo().priority);
+        assert_eq!(schwab.supported_schemes, vec!["TICKER", "TICKER:*"]);
+        assert!(schwab.validate().is_ok());
+        let config = MarketDataConfig {
+            sources: vec![schwab],
+            ..MarketDataConfig::default()
+        };
+        assert!(config.validate().is_ok());
     }
 
     #[test]

@@ -32,7 +32,7 @@ use crate::market_data::calendar::CalendarCache;
 use crate::market_data::data_domain::DataDomain;
 use crate::market_data::error::MarketDataProviderError;
 use crate::market_data::load::{
-    IdentifierLoadConfig, IdentifierLoadReport, RunStatus,
+    IdentifierLoadConfig, IdentifierLoadReport, RunStatus, SourceNotice,
     run_identifier_load_with_snapshot_and_calendar, validate_as_of_date, validate_identifier_pair,
     validate_preferred_source_with_snapshot,
 };
@@ -120,6 +120,9 @@ pub struct DateLoadSummary {
     pub per_source_attempted: std::collections::BTreeMap<String, usize>,
     /// Per-source failure counts for this date.
     pub per_source_failed: std::collections::BTreeMap<String, usize>,
+    /// Safe notices for sources skipped during this date.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notices: Vec<SourceNotice>,
     /// When the date's run started.
     pub started_at: chrono::DateTime<Utc>,
     /// When the date's run ended.
@@ -152,6 +155,7 @@ impl DateLoadSummary {
             assets_adopted: report.assets_adopted,
             per_source_attempted: report.per_source_attempted,
             per_source_failed: report.per_source_failed,
+            notices: report.notices,
             started_at: report.started_at,
             ended_at: report.ended_at,
             duration_ms: report.duration_ms,
@@ -238,6 +242,9 @@ pub struct IdentifierRangeLoadReport {
     pub run_ids: Vec<Option<Uuid>>,
     /// The per-date summaries, in ascending date order.
     pub dates: Vec<DateLoadSummary>,
+    /// Aggregated safe notices for sources skipped across the range.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notices: Vec<SourceNotice>,
     /// When the range run started.
     pub started_at: chrono::DateTime<Utc>,
     /// When the range run ended.
@@ -638,6 +645,17 @@ fn build_range_report(
     let dates_completed = summaries.len();
     let status = derive_range_status(dates_requested, &summaries, cancelled);
     let run_ids = summaries.iter().map(|summary| summary.run_id).collect();
+    let mut notices: Vec<SourceNotice> = Vec::new();
+    for summary in &summaries {
+        for notice in &summary.notices {
+            if !notices
+                .iter()
+                .any(|n| n.source_id == notice.source_id && n.code == notice.code)
+            {
+                notices.push(notice.clone());
+            }
+        }
+    }
 
     IdentifierRangeLoadReport {
         report_version: 1,
@@ -656,6 +674,7 @@ fn build_range_report(
         totals,
         run_ids,
         dates: summaries,
+        notices,
         started_at,
         ended_at,
         duration_ms: (ended_at - started_at).num_milliseconds().max(0) as u64,
@@ -989,6 +1008,7 @@ mod tests {
             assets_adopted: 0,
             per_source_attempted: std::collections::BTreeMap::new(),
             per_source_failed: std::collections::BTreeMap::new(),
+            notices: Vec::new(),
             started_at: Utc::now(),
             ended_at: Utc::now(),
             duration_ms: 0,

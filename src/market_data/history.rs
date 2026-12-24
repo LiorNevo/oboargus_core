@@ -17,7 +17,9 @@ use uuid::Uuid;
 use crate::market_data::audit::{LoadRangeGroupRow, LoadRunRow, get_load_range_group};
 use crate::market_data::data_domain::DataDomain;
 use crate::market_data::error::MarketDataProviderError;
-use crate::market_data::load::{IdentifierLoadReport, LoadIdentifierOutcome, RunStatus};
+use crate::market_data::load::{
+    IdentifierLoadReport, LoadIdentifierOutcome, RunStatus, notices_from_identifiers,
+};
 use crate::market_data::load_range::RangeLoadTotals;
 
 /// Filters accepted by the history list.
@@ -604,9 +606,11 @@ fn report_from_row(
         .data_domain
         .parse::<DataDomain>()
         .map_err(MarketDataProviderError::Validation)?;
+    let notices = notices_from_identifiers(&identifiers);
     Ok(IdentifierLoadReport {
         report_version: 1,
         run_id: Some(row.id),
+        notices,
         data_domain,
         as_of_date: row.as_of_date,
         requested_source: row.requested_source.clone(),

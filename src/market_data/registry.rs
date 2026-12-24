@@ -11,12 +11,14 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::market_data::data_domain::DataDomain;
 use crate::market_data::error::MarketDataProviderError;
-use crate::market_data::provider::MarketDataProvider;
+use crate::market_data::provider::{
+    MarketDataProvider, SourceConnectionState, SourceConnectionStatus,
+};
 use crate::market_data::types::{
     HistoricalRange, HistoricalRangeRequest, LatestBar, LatestBarRequest, TickerLookupHit,
     TickerLookupRequest, TickerLookupResult,
@@ -245,6 +247,9 @@ pub struct SourceDescriptor {
     pub supported_schemes: Vec<String>,
     /// Data domains this source can serve.
     pub supported_data_domains: Vec<String>,
+    /// Safe OAuth connection metadata for OAuth-backed sources.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<SourceConnectionStatus>,
 }
 
 /// Rich catalog entry for the Data Load page.
@@ -271,6 +276,9 @@ pub struct SourceCatalogEntry {
     pub selectable_for_domain: bool,
     /// Why the source is not selectable, when it is not.
     pub unavailable_reason: Option<String>,
+    /// Safe OAuth connection metadata for OAuth-backed sources.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<SourceConnectionStatus>,
 }
 
 /// One source's answer (or typed failure) during an identifier search.
@@ -306,12 +314,27 @@ pub struct SourceFailure {
     pub error: MarketDataProviderError,
 }
 
+/// One source skipped during a registry walk because its OAuth connection
+/// was not ready. Safe/non-secret only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+/// Implements FR-010..FR-019 / FR-035..FR-037 of `specs/049-charles-schwab-data-source/spec.md`.
+pub struct SourceSkip {
+    /// Stable source id.
+    pub source_id: String,
+    /// Operator-facing display name.
+    pub display_name: String,
+    /// Why the source was skipped.
+    pub state: SourceConnectionState,
+    /// Safe message explaining the reconnect requirement.
+    pub message: String,
+}
+
 /// The outcome of a registry walk.
 ///
 /// Carries the answer (when a source produced one), the typed error that
-/// ended the walk (when it did not), and every source that failed along
-/// the way. The failure list is what the refresh orchestrator records in
-/// `data_source_refresh_runs.per_source_failed` (FR-032).
+/// ended the walk (when it did not), every source that failed along the
+/// way, and every not-ready OAuth source skipped without contact.
 ///
 /// Implements FR-005 / FR-007 / FR-032 of spec 017.
 #[derive(Debug, Clone)]
@@ -322,6 +345,8 @@ pub struct WalkOutcome {
     pub error: Option<MarketDataProviderError>,
     /// Every source that failed during the walk, in the order consulted.
     pub failures: Vec<SourceFailure>,
+    /// Not-ready OAuth sources skipped before any upstream call.
+    pub skipped: Vec<SourceSkip>,
 }
 
 /// One exact-symbol match produced by a lookup walk.
@@ -350,6 +375,8 @@ pub struct TickerLookupWalk {
     pub error: Option<MarketDataProviderError>,
     /// Every source that failed during the walk, in the order consulted.
     pub failures: Vec<SourceFailure>,
+    /// Not-ready OAuth sources skipped before any upstream call.
+    pub skipped: Vec<SourceSkip>,
 }
 
 /// The outcome of a ranged registry walk.
@@ -367,6 +394,8 @@ pub struct RangeWalkOutcome {
     pub error: Option<MarketDataProviderError>,
     /// Every source that failed during the walk, in the order consulted.
     pub failures: Vec<SourceFailure>,
+    /// Not-ready OAuth sources skipped before any upstream call.
+    pub skipped: Vec<SourceSkip>,
 }
 
 /// Source-agnostic façade. Constructed at startup with one trait object per
@@ -564,6 +593,7 @@ impl DataSourceRegistry {
                     supported_data_domains: domains,
                     selectable_for_domain: selectable,
                     unavailable_reason,
+                    connection: p.connection_status(),
                 }
             })
             .collect();
@@ -588,6 +618,7 @@ impl DataSourceRegistry {
                 priority: p.priority(),
                 supported_schemes: p.supported_schemes().to_vec(),
                 supported_data_domains: p.supported_data_domains(),
+                connection: p.connection_status(),
             })
             .collect()
     }
@@ -677,6 +708,20 @@ impl DataSourceRegistry {
     ) -> BTreeMap<String, Result<TickerLookupResult, MarketDataProviderError>> {
         self.snapshot().every_source_lookup_ticker(request).await
     }
+
+    /// Detailed "every source's answer" lookup plus skipped not-ready sources.
+    /// Implements FR-010..FR-019 / FR-035..FR-037 of `specs/049-charles-schwab-data-source/spec.md`.
+    pub async fn every_source_lookup_ticker_detailed(
+        &self,
+        request: TickerLookupRequest,
+    ) -> (
+        BTreeMap<String, Result<TickerLookupResult, MarketDataProviderError>>,
+        Vec<SourceSkip>,
+    ) {
+        self.snapshot()
+            .every_source_lookup_ticker_detailed(request)
+            .await
+    }
 }
 
 impl RegistrySnapshot {
@@ -696,8 +741,8 @@ impl RegistrySnapshot {
         }
     }
 
-    /// The "first success" walk over this snapshot, with failures.
-    /// Implements FR-026 / FR-028..FR-031 of spec 022.
+    /// The "first success" walk over this snapshot, with failures/skips.
+    /// Implements FR-026 / FR-028..FR-031 of spec 022 and FR-033 of spec 049.
     pub async fn walk_latest_bar(&self, request: LatestBarRequest) -> WalkOutcome {
         let candidates = self.candidates_for(&request.identifier.scheme);
         if candidates.is_empty() {
@@ -708,11 +753,17 @@ impl RegistrySnapshot {
                     request.identifier.scheme
                 ))),
                 failures: Vec::new(),
+                skipped: Vec::new(),
             };
         }
         let mut last_retryable: Option<MarketDataProviderError> = None;
         let mut failures: Vec<SourceFailure> = Vec::new();
+        let mut skipped: Vec<SourceSkip> = Vec::new();
         for provider in &candidates {
+            if let Some(skip) = connection_skip(provider.as_ref(), None) {
+                skipped.push(skip);
+                continue;
+            }
             match self
                 .budget
                 .run(provider.source_id(), || {
@@ -725,6 +776,7 @@ impl RegistrySnapshot {
                         bar: Some(bar),
                         error: None,
                         failures,
+                        skipped,
                     };
                 }
                 Err(e) if e.should_fallover() => {
@@ -753,18 +805,16 @@ impl RegistrySnapshot {
                         bar: None,
                         error: Some(e),
                         failures,
+                        skipped,
                     };
                 }
             }
         }
         WalkOutcome {
             bar: None,
-            error: Some(last_retryable.unwrap_or_else(|| {
-                MarketDataProviderError::Infrastructure(
-                    "registry walked all enabled candidates without a final answer".into(),
-                )
-            })),
+            error: Some(last_retryable.unwrap_or_else(|| skip_error(&skipped))),
             failures,
+            skipped,
         }
     }
 
@@ -782,7 +832,12 @@ impl RegistrySnapshot {
             )));
         }
         let mut last_retryable: Option<MarketDataProviderError> = None;
+        let mut skipped: Vec<SourceSkip> = Vec::new();
         for provider in &candidates {
+            if let Some(skip) = connection_skip(provider.as_ref(), None) {
+                skipped.push(skip);
+                continue;
+            }
             match self
                 .budget
                 .run(provider.source_id(), || {
@@ -797,15 +852,11 @@ impl RegistrySnapshot {
                 Err(e) => return Err(e),
             }
         }
-        Err(last_retryable.unwrap_or_else(|| {
-            MarketDataProviderError::Infrastructure(
-                "registry walked all enabled candidates without a final answer".into(),
-            )
-        }))
+        Err(last_retryable.unwrap_or_else(|| skip_error(&skipped)))
     }
 
     /// The ranged "first success" walk over this snapshot.
-    /// Implements FR-026 / FR-028..FR-031 of spec 022.
+    /// Implements FR-026 / FR-028..FR-031 of spec 022 and FR-033 of spec 049.
     pub async fn walk_historical_range(
         &self,
         request: HistoricalRangeRequest,
@@ -820,6 +871,7 @@ impl RegistrySnapshot {
                     request.identifier.scheme
                 ))),
                 failures: Vec::new(),
+                skipped: Vec::new(),
             };
         }
         if let Some(preferred) = preferred_source {
@@ -828,7 +880,12 @@ impl RegistrySnapshot {
 
         let mut last_retryable: Option<MarketDataProviderError> = None;
         let mut failures: Vec<SourceFailure> = Vec::new();
+        let mut skipped: Vec<SourceSkip> = Vec::new();
         for provider in &candidates {
+            if let Some(skip) = connection_skip(provider.as_ref(), preferred_source) {
+                skipped.push(skip);
+                continue;
+            }
             match self
                 .budget
                 .run(provider.source_id(), || {
@@ -841,6 +898,7 @@ impl RegistrySnapshot {
                         range: Some(range),
                         error: None,
                         failures,
+                        skipped,
                     };
                 }
                 Err(e) if e.should_fallover() => {
@@ -869,23 +927,21 @@ impl RegistrySnapshot {
                         range: None,
                         error: Some(e),
                         failures,
+                        skipped,
                     };
                 }
             }
         }
         RangeWalkOutcome {
             range: None,
-            error: Some(last_retryable.unwrap_or_else(|| {
-                MarketDataProviderError::Infrastructure(
-                    "registry walked all enabled candidates without a final answer".into(),
-                )
-            })),
+            error: Some(last_retryable.unwrap_or_else(|| skip_error(&skipped))),
             failures,
+            skipped,
         }
     }
 
     /// The ticker-lookup walk over this snapshot.
-    /// Implements FR-026 / FR-028..FR-031 of spec 022.
+    /// Implements FR-026 / FR-028..FR-031 of spec 022 and FR-033 of spec 049.
     pub async fn walk_ticker_lookup_exact(
         &self,
         query: &str,
@@ -900,6 +956,7 @@ impl RegistrySnapshot {
                     "no enabled source supports scheme '{scheme}'"
                 ))),
                 failures: Vec::new(),
+                skipped: Vec::new(),
             };
         }
         if let Some(preferred) = preferred_source {
@@ -907,8 +964,13 @@ impl RegistrySnapshot {
         }
 
         let mut failures: Vec<SourceFailure> = Vec::new();
+        let mut skipped: Vec<SourceSkip> = Vec::new();
         let mut last_retryable: Option<MarketDataProviderError> = None;
         for provider in &candidates {
+            if let Some(skip) = connection_skip(provider.as_ref(), preferred_source) {
+                skipped.push(skip);
+                continue;
+            }
             let request = TickerLookupRequest {
                 query: query.to_string(),
             };
@@ -934,6 +996,7 @@ impl RegistrySnapshot {
                             matches,
                             error: None,
                             failures,
+                            skipped,
                         };
                     }
                 }
@@ -953,6 +1016,7 @@ impl RegistrySnapshot {
                         matches: Vec::new(),
                         error: Some(e),
                         failures,
+                        skipped,
                     };
                 }
             }
@@ -961,16 +1025,23 @@ impl RegistrySnapshot {
         TickerLookupWalk {
             matches: Vec::new(),
             error: Some(last_retryable.unwrap_or_else(|| {
-                MarketDataProviderError::NotFound(format!(
-                    "no enabled source recognizes symbol '{query}'"
-                ))
+                if skipped.is_empty() {
+                    MarketDataProviderError::NotFound(format!(
+                        "no enabled source recognizes symbol '{query}'"
+                    ))
+                } else {
+                    skip_error(&skipped)
+                }
             })),
             failures,
+            skipped,
         }
     }
+}
 
+impl RegistrySnapshot {
     /// "Every enabled source's answer" for latest bars.
-    /// Implements FR-026 / FR-028..FR-031 of spec 022.
+    /// Implements FR-010..FR-019 / FR-035..FR-037 of `specs/049-charles-schwab-data-source/spec.md`.
     pub async fn every_source_latest_bar(
         &self,
         request: LatestBarRequest,
@@ -988,14 +1059,23 @@ impl RegistrySnapshot {
         out
     }
 
-    /// "Every enabled source's answer" for ticker lookup.
-    /// Implements FR-026 / FR-028..FR-031 of spec 022.
-    pub async fn every_source_lookup_ticker(
+    /// "Every enabled source's answer" for ticker lookup plus skipped
+    /// not-ready OAuth sources (no upstream contact for skipped sources).
+    /// Implements FR-010..FR-019 / FR-035..FR-037 of `specs/049-charles-schwab-data-source/spec.md`.
+    pub async fn every_source_lookup_ticker_detailed(
         &self,
         request: TickerLookupRequest,
-    ) -> BTreeMap<String, Result<TickerLookupResult, MarketDataProviderError>> {
+    ) -> (
+        BTreeMap<String, Result<TickerLookupResult, MarketDataProviderError>>,
+        Vec<SourceSkip>,
+    ) {
         let mut out = BTreeMap::new();
+        let mut skipped = Vec::new();
         for provider in &self.providers {
+            if let Some(skip) = connection_skip(provider.as_ref(), None) {
+                skipped.push(skip);
+                continue;
+            }
             let outcome = self
                 .budget
                 .run(provider.source_id(), || {
@@ -1004,7 +1084,16 @@ impl RegistrySnapshot {
                 .await;
             out.insert(provider.source_id().to_string(), outcome);
         }
-        out
+        (out, skipped)
+    }
+
+    /// "Every enabled source's answer" for ticker lookup.
+    /// Implements FR-010..FR-019 / FR-035..FR-037 of `specs/049-charles-schwab-data-source/spec.md`.
+    pub async fn every_source_lookup_ticker(
+        &self,
+        request: TickerLookupRequest,
+    ) -> BTreeMap<String, Result<TickerLookupResult, MarketDataProviderError>> {
+        self.every_source_lookup_ticker_detailed(request).await.0
     }
 
     /// Enabled providers that can serve `domain` and answer a free-text
@@ -1073,6 +1162,48 @@ impl RegistrySnapshot {
             .cloned()
             .collect()
     }
+}
+
+/// Returns a skip record when a non-explicit provider is not ready.
+fn connection_skip(
+    provider: &(dyn MarketDataProvider + Send + Sync),
+    explicit_source: Option<&str>,
+) -> Option<SourceSkip> {
+    if explicit_source == Some(provider.source_id()) {
+        return None;
+    }
+    let status = provider.connection_status()?;
+    if status.is_ready() {
+        return None;
+    }
+    let message = status.message.unwrap_or_else(|| match status.state {
+        SourceConnectionState::NotConnected => {
+            "Authorization required; connect this source to continue.".to_string()
+        }
+        SourceConnectionState::ReconnectRequired => {
+            "Reconnection required; authorize this source again to continue.".to_string()
+        }
+        SourceConnectionState::Connected => String::new(),
+    });
+    Some(SourceSkip {
+        source_id: provider.source_id().to_string(),
+        display_name: provider.display_name().to_string(),
+        state: status.state,
+        message,
+    })
+}
+
+/// Typed error used when every eligible candidate was skipped for auth.
+fn skip_error(skipped: &[SourceSkip]) -> MarketDataProviderError {
+    if let Some(first) = skipped.first() {
+        return MarketDataProviderError::Unauthorized(format!(
+            "{} was skipped: {}",
+            first.display_name, first.message
+        ));
+    }
+    MarketDataProviderError::Infrastructure(
+        "registry walked all enabled candidates without a final answer".into(),
+    )
 }
 
 fn sort_by_priority(providers: &mut [Arc<dyn MarketDataProvider + Send + Sync>]) {

@@ -44,18 +44,19 @@ pub use data_sources::{DataSourceRow, list_data_sources, upsert_data_source};
 pub use error::MarketDataProviderError;
 pub use load::{
     AssetCreation, CreationDecline, CurrencySource, DEFAULT_ASSET_CURRENCY, IdentifierLoadConfig,
-    IdentifierLoadReport, LoadIdentifierOutcome, LoadOutcome, RunStatus, StoredFactDetail,
-    run_identifier_load,
+    IdentifierLoadReport, LoadIdentifierOutcome, LoadOutcome, RunStatus, SourceNotice,
+    StoredFactDetail, notices_from_identifiers, run_identifier_load,
 };
 pub use load_range::{
     DateLoadSummary, IdentifierRangeLoadConfig, IdentifierRangeLoadReport, MAX_CONCURRENCY,
     RangeLoadTotals, run_identifier_range_load,
 };
-pub use provider::MarketDataProvider;
+pub use provider::{MarketDataProvider, SourceConnectionState, SourceConnectionStatus};
 pub use reconcile::{ReconcileConfig, ReconcileSummary, ReconciliationPolicy, run_reconcile};
 pub use refresh::{RefreshConfig, RefreshSummary, run_refresh};
 pub use registry::{
     DataSourceRegistry, ProviderBudget, RegistrySnapshot, SourceCatalogEntry, SourceDescriptor,
+    SourceSkip,
 };
 pub use source_state::{SourceStateChange, SourceStateChangeResult, set_source_enabled};
 pub use types::{

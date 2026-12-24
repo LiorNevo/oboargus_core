@@ -199,6 +199,90 @@ pub struct SourceOutcome {
     ///
     /// Never carries credential material (FR-005 / FR-008).
     pub error: Option<String>,
+    /// Whether the source was skipped before any upstream call because its
+    /// OAuth connection was not ready.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub skipped: bool,
+    /// Operator-facing source name for skip notices (safe).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    /// Safe skip reason code (`authorization_required` / `reconnect_required`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skip_code: Option<String>,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// Safe operator notice for a source skipped due to OAuth readiness.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+/// Implements FR-010..FR-019 / FR-035..FR-037 of `specs/049-charles-schwab-data-source/spec.md`.
+pub struct SourceNotice {
+    /// Stable source id.
+    pub source_id: String,
+    /// Display name.
+    pub display_name: String,
+    /// Safe reason code (`authorization_required` / `reconnect_required`).
+    pub code: String,
+    /// Safe human-readable guidance.
+    pub message: String,
+}
+
+impl SourceNotice {
+    /// Builds a notice from a registry skip.
+    /// Implements FR-010..FR-019 / FR-035..FR-037 of `specs/049-charles-schwab-data-source/spec.md`.
+    pub fn from_skip(skip: &crate::market_data::registry::SourceSkip) -> Self {
+        Self {
+            source_id: skip.source_id.clone(),
+            display_name: skip.display_name.clone(),
+            code: match skip.state {
+                crate::market_data::provider::SourceConnectionState::NotConnected => {
+                    "authorization_required".to_string()
+                }
+                _ => "reconnect_required".to_string(),
+            },
+            message: skip.message.clone(),
+        }
+    }
+}
+
+/// Derives unique notices from persisted identifier lines.
+/// Implements FR-010..FR-019 / FR-035..FR-037 of `specs/049-charles-schwab-data-source/spec.md`.
+pub fn notices_from_identifiers(lines: &[LoadIdentifierOutcome]) -> Vec<SourceNotice> {
+    let mut out: Vec<SourceNotice> = Vec::new();
+    for line in lines {
+        for source in &line.per_source {
+            if !source.skipped {
+                continue;
+            }
+            let code = source
+                .skip_code
+                .clone()
+                .unwrap_or_else(|| "authorization_required".to_string());
+            let display_name = source
+                .display_name
+                .clone()
+                .unwrap_or_else(|| source.source_id.clone());
+            let message = source
+                .error
+                .clone()
+                .unwrap_or_else(|| "Source skipped until reconnected.".to_string());
+            if !out
+                .iter()
+                .any(|n| n.source_id == source.source_id && n.code == code)
+            {
+                out.push(SourceNotice {
+                    source_id: source.source_id.clone(),
+                    display_name,
+                    code,
+                    message,
+                });
+            }
+        }
+    }
+    out
 }
 
 /// The stored value and dual-temporal provenance of a line that wrote or
@@ -472,6 +556,9 @@ pub struct IdentifierLoadReport {
     pub per_source_failed: BTreeMap<String, usize>,
     /// One line per *unique* requested identifier (duplicates collapsed).
     pub identifiers: Vec<LoadIdentifierOutcome>,
+    /// Safe notices for sources skipped during the load.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notices: Vec<SourceNotice>,
     /// When the run started.
     pub started_at: chrono::DateTime<Utc>,
     /// When the run ended.
@@ -717,6 +804,7 @@ fn dry_run_report(
     IdentifierLoadReport {
         report_version: 1,
         run_id: None,
+        notices: notices_from_identifiers(&lines),
         data_domain,
         as_of_date: Some(as_of_date),
         requested_source: config.preferred_source.clone(),
@@ -956,6 +1044,20 @@ async fn process_identifier(
             source_id: failure.source_id.clone(),
             ok: false,
             error: Some(failure.error.to_string()),
+            skipped: false,
+            display_name: None,
+            skip_code: None,
+        });
+    }
+    for skip in &walk.skipped {
+        let notice = SourceNotice::from_skip(skip);
+        per_source.push(SourceOutcome {
+            source_id: notice.source_id,
+            ok: false,
+            error: Some(notice.message),
+            skipped: true,
+            display_name: Some(notice.display_name),
+            skip_code: Some(notice.code),
         });
     }
 
@@ -967,6 +1069,9 @@ async fn process_identifier(
             source_id: range.source_id.clone(),
             ok: true,
             error: None,
+            skipped: false,
+            display_name: None,
+            skip_code: None,
         });
     }
 
@@ -1156,6 +1261,9 @@ async fn attempt_asset_creation(
         source_id: chosen.source_id.clone(),
         ok: true,
         error: None,
+        skipped: false,
+        display_name: None,
+        skip_code: None,
     });
 
     let Some(asset_type) = canonical_asset_type(chosen.hit.quote_type.as_deref()) else {
@@ -1299,14 +1407,30 @@ impl CreationAttempt {
 ///
 /// Implements FR-006 / FR-015 of spec 018.
 fn lookup_manifest(walk: &TickerLookupWalk) -> Vec<SourceOutcome> {
-    walk.failures
+    let mut out: Vec<SourceOutcome> = walk
+        .failures
         .iter()
         .map(|failure| SourceOutcome {
             source_id: failure.source_id.clone(),
             ok: false,
             error: Some(failure.error.to_string()),
+            skipped: false,
+            display_name: None,
+            skip_code: None,
         })
-        .collect()
+        .collect();
+    for skip in &walk.skipped {
+        let notice = SourceNotice::from_skip(skip);
+        out.push(SourceOutcome {
+            source_id: notice.source_id,
+            ok: false,
+            error: Some(notice.message),
+            skipped: true,
+            display_name: Some(notice.display_name),
+            skip_code: Some(notice.code),
+        });
+    }
+    out
 }
 
 /// Picks the one exact match, refusing to guess.
@@ -1684,6 +1808,7 @@ fn build_report(
     IdentifierLoadReport {
         report_version: 1,
         run_id,
+        notices: notices_from_identifiers(&lines),
         data_domain,
         as_of_date: Some(as_of_date),
         requested_source,
@@ -1982,6 +2107,7 @@ mod tests {
                 "no enabled source supports scheme 'ISIN'".into(),
             )),
             failures: Vec::new(),
+            skipped: Vec::new(),
         };
         assert_eq!(classify_walk_failure(&walk), LoadOutcome::UnsupportedScheme);
     }
@@ -1996,6 +2122,7 @@ mod tests {
                 source_id: "mock".into(),
                 error: MarketDataProviderError::NotFound("no bar".into()),
             }],
+            skipped: Vec::new(),
         };
         assert_eq!(classify_walk_failure(&walk), LoadOutcome::NoDataForDate);
     }
@@ -2578,11 +2705,17 @@ mod tests {
                     source_id: "preferred".into(),
                     ok: false,
                     error: Some("transient error: boom".into()),
+                    skipped: false,
+                    display_name: None,
+                    skip_code: None,
                 },
                 SourceOutcome {
                     source_id: "secondary".into(),
                     ok: true,
                     error: None,
+                    skipped: false,
+                    display_name: None,
+                    skip_code: None,
                 },
             ],
             stored: None,
@@ -2734,6 +2867,7 @@ mod tests {
                     },
                 },
             ],
+            skipped: Vec::new(),
         };
         let manifest = lookup_manifest(&walk);
         assert_eq!(manifest.len(), 2);

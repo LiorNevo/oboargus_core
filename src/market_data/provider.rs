@@ -18,12 +18,51 @@
 use std::fmt;
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 
 use crate::market_data::error::MarketDataProviderError;
 use crate::market_data::types::{
     HistoricalRange, HistoricalRangeRequest, LatestBar, LatestBarRequest, TickerLookupRequest,
     TickerLookupResult,
 };
+
+/// Connection state of an OAuth-backed market-data source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+/// Implements FR-010..FR-019 / FR-035..FR-037 of `specs/049-charles-schwab-data-source/spec.md`.
+pub enum SourceConnectionState {
+    /// No stored authorization exists.
+    NotConnected,
+    /// A stored authorization is present and usable (or refreshable).
+    Connected,
+    /// Authorization expired/was revoked and requires operator reconnect.
+    ReconnectRequired,
+}
+
+/// Safe, secret-free connection metadata for an OAuth-backed source.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+/// Implements FR-010..FR-019 / FR-035..FR-037 of `specs/049-charles-schwab-data-source/spec.md`.
+pub struct SourceConnectionStatus {
+    /// Current connection state.
+    pub state: SourceConnectionState,
+    /// Access-token expiry when known.
+    pub access_token_expires_at: Option<DateTime<Utc>>,
+    /// Refresh-token expiry when known.
+    pub refresh_token_expires_at: Option<DateTime<Utc>>,
+    /// Safe operator-facing guidance; never contains secrets.
+    pub message: Option<String>,
+}
+
+impl SourceConnectionStatus {
+    /// Whether the source is ready to serve calls without reconnection.
+    /// Implements FR-010..FR-019 / FR-035..FR-037 of `specs/049-charles-schwab-data-source/spec.md`.
+    pub fn is_ready(&self) -> bool {
+        matches!(self.state, SourceConnectionState::Connected)
+    }
+}
 
 /// A source of market data. Concrete implementations MUST be `Send + Sync`
 /// so the registry can hold them behind a trait object and share them
@@ -61,6 +100,12 @@ pub trait MarketDataProvider: Send + Sync {
     /// Numeric priority (lower = tried first). Ties broken by `source_id`
     /// ascending (alphabetical), per FR-002.
     fn priority(&self) -> i32;
+
+    /// Connection state for OAuth-backed providers. Static/API-key
+    /// providers keep the default `None` (always ready).
+    fn connection_status(&self) -> Option<SourceConnectionStatus> {
+        None
+    }
 
     /// Fetch the latest available end-of-day bar for the given identifier.
     ///
@@ -162,6 +207,24 @@ mod tests {
     /// behind a trait object (which the registry does in practice).
     fn _object_safety(_provider: Box<dyn MarketDataProvider + Send + Sync>) {
         let _ = _provider.source_id();
+    }
+
+    #[test]
+    fn connection_status_defaults_to_none_and_ready_helper_works() {
+        let provider: Box<dyn MarketDataProvider + Send + Sync> = Box::new(Tiny);
+        assert!(provider.connection_status().is_none());
+        let status = SourceConnectionStatus {
+            state: SourceConnectionState::Connected,
+            access_token_expires_at: None,
+            refresh_token_expires_at: None,
+            message: None,
+        };
+        assert!(status.is_ready());
+        let reconnect = SourceConnectionStatus {
+            state: SourceConnectionState::ReconnectRequired,
+            ..status
+        };
+        assert!(!reconnect.is_ready());
     }
 
     /// The `Debug` implementation names the provider's identity fields.
