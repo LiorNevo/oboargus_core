@@ -36,8 +36,10 @@ pub struct PortfolioHolding {
     pub quantity: String,
     /// Quantity effective date.
     pub quantity_as_of: String,
-    /// Winning price.
+    /// Winning price in the asset's native currency.
     pub price: String,
+    /// Native currency of the asset/price.
+    pub currency: String,
     /// Price kind (`market_price` or `nav`).
     pub price_source: String,
     /// Actual price source id.

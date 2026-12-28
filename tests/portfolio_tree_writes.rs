@@ -2,7 +2,7 @@
 
 use chrono::Utc;
 use obolargus_core::common::tx_pool;
-use obolargus_core::domain::id::{DomainId, PortfolioId};
+use obolargus_core::domain::id::DomainId;
 use obolargus_core::portfolio_tree::{
     CreatePortfolioNode, PortfolioTreeError, UpdatePortfolioNode, create_portfolio_node,
     ensure_portfolio_tree, parse_valid, resolve_portfolio_at, update_portfolio_node,
@@ -183,22 +183,43 @@ async fn writes_trim_names_allow_branch_duplicates_and_reject_roots_and_cycles()
         Err(PortfolioTreeError::Validation(_))
     ));
 
-    // Moving across roots preserves identity and moves the value rollup.
+    // Moving across roots preserves identity and moves the position value.
+    let asset = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO assets (id, asset_type, display_name, currency)
+         VALUES ($1, 'stock', 'Nested asset', 'USD')",
+    )
+    .bind(asset)
+    .execute(&pool)
+    .await
+    .expect("asset");
+    sqlx::query(
+        "INSERT INTO position_history
+             (id, portfolio_id, asset_id, valid_at, known_at, quantity, source, event_id)
+         VALUES ($1, $2, $3, '2026-08-15T00:00:00Z', '2026-08-16T00:00:00Z',
+                 1, 'test:position', NULL)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(grandchild.portfolio_id)
+    .bind(asset)
+    .execute(&pool)
+    .await
+    .expect("position");
     write_fact(
         &pool,
         FactInput {
-            subject: FactSubject::Portfolio(PortfolioId::from_uuid(grandchild.portfolio_id)),
-            fact_type: "portfolio_value".to_string(),
+            subject: FactSubject::Asset(obolargus_core::domain::id::AssetId::from_uuid(asset)),
+            fact_type: "nav".to_string(),
             valid_at: parse_valid(Some("2026-08-15")).expect("valid"),
             known_at: known("2026-08-16T00:00:00Z"),
-            source: "test:valuation".to_string(),
+            source: "test:nav".to_string(),
             value: FactValue::Decimal {
                 value: Decimal::new(2500, 0),
             },
         },
     )
     .await
-    .expect("value fact");
+    .expect("nav fact");
     let before = resolve_portfolio_at(
         &pool,
         owner,

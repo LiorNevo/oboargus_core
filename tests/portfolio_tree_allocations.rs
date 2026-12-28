@@ -4,7 +4,7 @@ use std::str::FromStr;
 
 use chrono::{DateTime, Utc};
 use obolargus_core::common::tx_pool;
-use obolargus_core::domain::id::DomainId;
+use obolargus_core::domain::id::{AssetId, DomainId};
 use obolargus_core::imports::error::ImportError;
 use obolargus_core::imports::session::ImportRecord;
 use obolargus_core::portfolio_allocations::apply_position_with_source;
@@ -72,6 +72,50 @@ fn find_node<'a>(nodes: &'a [PortfolioNode], name: &str) -> Option<&'a Portfolio
     None
 }
 
+async fn seed_position_value(
+    pool: &PgPool,
+    portfolio_id: Uuid,
+    value: &str,
+    valid_raw: &str,
+    known_raw: &str,
+) {
+    let asset = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO assets (id, asset_type, display_name, currency)
+         VALUES ($1, 'stock', 'Position asset', 'USD')",
+    )
+    .bind(asset)
+    .execute(pool)
+    .await
+    .expect("asset");
+    sqlx::query(
+        "INSERT INTO position_history
+             (id, portfolio_id, asset_id, valid_at, known_at, quantity, source, event_id)
+         VALUES ($1, $2, $3, $4, $5, 1, 'test:position', NULL)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(portfolio_id)
+    .bind(asset)
+    .bind(valid(valid_raw).as_datetime())
+    .bind(known(known_raw).as_datetime())
+    .execute(pool)
+    .await
+    .expect("position");
+    write_fact(
+        pool,
+        FactInput {
+            subject: FactSubject::Asset(AssetId::from_uuid(asset)),
+            fact_type: "nav".to_string(),
+            valid_at: valid(valid_raw),
+            known_at: known(known_raw),
+            source: "test:nav".to_string(),
+            value: FactValue::Decimal { value: dec(value) },
+        },
+    )
+    .await
+    .expect("nav");
+}
+
 async fn seed_pair(pool: &PgPool, owner: &str) -> (Uuid, Uuid, Uuid) {
     let roots = ensure_portfolio_tree(pool, owner, false, Utc::now())
         .await
@@ -106,23 +150,6 @@ async fn seed_pair(pool: &PgPool, owner: &str) -> (Uuid, Uuid, Uuid) {
             subject: FactSubject::Portfolio(obolargus_core::domain::id::PortfolioId::from_uuid(
                 source,
             )),
-            fact_type: "portfolio_value".to_string(),
-            valid_at: valid("2026-08-15"),
-            known_at: known("2026-08-16T00:00:00Z"),
-            source: "test:household".to_string(),
-            value: FactValue::Decimal {
-                value: dec("61793"),
-            },
-        },
-    )
-    .await
-    .expect("household value");
-    write_fact(
-        pool,
-        FactInput {
-            subject: FactSubject::Portfolio(obolargus_core::domain::id::PortfolioId::from_uuid(
-                source,
-            )),
             fact_type: "portfolio_remaining_capital".to_string(),
             valid_at: valid("2026-08-15"),
             known_at: known("2026-08-16T00:00:00Z"),
@@ -144,6 +171,14 @@ async fn reference_nadav_pe_share_and_temporal_share_changes_net_once() {
     };
     let owner = "tree-alloc-reference";
     let (_nevo, source, recipient) = seed_pair(&pool, owner).await;
+    seed_position_value(
+        &pool,
+        source,
+        "18537.9",
+        "2026-08-15",
+        "2026-08-16T00:00:00Z",
+    )
+    .await;
     let record = record(
         owner,
         "investment_breakdown:2026-08-15:bxg:reference",
@@ -255,12 +290,13 @@ async fn reference_nadav_pe_share_and_temporal_share_changes_net_once() {
         .expect("latest");
     let latest_source = find_node(&latest.roots, "BX Fund").expect("source");
     let latest_pe = find_node(&latest.roots, "Private Equity").expect("PE");
-    assert_eq!(latest_source.value.as_deref(), Some("30896.5"));
+    // Allocation metadata changes; values remain the sum of positions.
+    assert_eq!(latest_source.value.as_deref(), Some("18537.9"));
     assert_eq!(
         latest_source.remaining_invested_capital.as_deref(),
         Some("50000")
     );
-    assert_eq!(latest_pe.value.as_deref(), Some("30896.5"));
+    assert_eq!(latest_pe.value.as_deref(), Some("43255.1"));
     assert_eq!(latest_pe.allocations[0].share, "0.5");
     let total: Decimal = latest
         .roots
@@ -374,7 +410,7 @@ async fn zero_full_share_and_invalid_source_edges_preserve_totals() {
         .expect("tree");
     let source_node = find_node(&tree.roots, "BX Fund").expect("source");
     let pe = find_node(&tree.roots, "Private Equity").expect("PE");
-    assert_eq!(source_node.value.as_deref(), Some("0"));
+    assert!(source_node.value.is_none());
     assert_eq!(pe.value.as_deref(), Some("61793"));
     assert_eq!(nevo, tree.roots[0].portfolio_id);
     let total: Decimal = tree
@@ -394,6 +430,7 @@ async fn zero_share_shift_is_clean_and_total_stays_household() {
     };
     let owner = "tree-alloc-zero";
     let (nevo, source, recipient) = seed_pair(&pool, owner).await;
+    seed_position_value(&pool, source, "61793", "2026-08-15", "2026-08-16T00:00:00Z").await;
     let zero_record = record(
         owner,
         "investment_breakdown:2026-08-15:bxg:zero",

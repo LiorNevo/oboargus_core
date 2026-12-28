@@ -421,7 +421,7 @@ async fn unified_tree_reads_latest_allocation_valuation_and_remaining_capital() 
     let child = find_named(&nadav.children, "Private Equity").expect("Private Equity");
     assert_eq!(child.portfolio_id, sub_id);
     assert_eq!(child.value.as_deref(), Some("1050"));
-    assert_eq!(child.value_source.as_deref(), Some("allocation"));
+    assert_eq!(child.value_source.as_deref(), Some("market_price"));
     assert_eq!(child.remaining_invested_capital.as_deref(), Some("700"));
     assert_eq!(child.coverage, "complete");
     assert_eq!(

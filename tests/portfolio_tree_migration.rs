@@ -149,6 +149,42 @@ async fn adopts_legacy_bx_and_nadav_without_losing_ids_values_or_links() {
     )
     .await
     .expect("legacy value");
+    let fund_asset = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO assets (id, asset_type, display_name, currency)
+         VALUES ($1, 'stock', 'BREP X position', 'USD')",
+    )
+    .bind(fund_asset)
+    .execute(&pool)
+    .await
+    .expect("fund asset");
+    sqlx::query(
+        "INSERT INTO position_history
+             (id, portfolio_id, asset_id, valid_at, known_at, quantity, source, event_id)
+         VALUES ($1, $2, $3, '2026-08-15T00:00:00Z', '2026-08-16T00:00:00Z',
+                 1, 'test:position', NULL)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(fund_portfolio)
+    .bind(fund_asset)
+    .execute(&pool)
+    .await
+    .expect("fund position");
+    write_fact(
+        &pool,
+        FactInput {
+            subject: FactSubject::Asset(obolargus_core::domain::id::AssetId::from_uuid(fund_asset)),
+            fact_type: "nav".to_string(),
+            valid_at: parse_valid(Some("2026-08-15")).expect("valid"),
+            known_at: known("2026-08-16T00:00:00Z"),
+            source: "test:nav".to_string(),
+            value: FactValue::Decimal {
+                value: dec("65700.25"),
+            },
+        },
+    )
+    .await
+    .expect("fund nav");
     let pre_value = portfolio_value_at(
         &pool,
         fund_portfolio,

@@ -2,6 +2,7 @@
 
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
+use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -190,7 +191,139 @@ async fn apply_position_inner(
         )
         .await?;
     }
+    upsert_allocation_position(
+        tx,
+        portfolio_id,
+        record,
+        effective_date,
+        valid_at,
+        known_at,
+        household_value,
+        share,
+    )
+    .await?;
     Ok(inserted > 0)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn upsert_allocation_position(
+    tx: &mut PgConnection,
+    portfolio_id: Uuid,
+    record: &ImportRecord,
+    effective_date: NaiveDate,
+    valid_at: DateTime<Utc>,
+    known_at: DateTime<Utc>,
+    household_value: Decimal,
+    share: Decimal,
+) -> ImportResult<()> {
+    let payload = &record.payload;
+    let text = |key: &str| {
+        payload
+            .get(key)
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+    };
+    let fund_code = text("fund_code");
+    let investment_name = text("investment_name");
+    let display_name = if investment_name.is_empty() {
+        format!("{fund_code} position")
+    } else {
+        investment_name.to_string()
+    };
+    let asset_id = Uuid::new_v5(
+        &Uuid::NAMESPACE_URL,
+        format!("obolargus:allocation-position:{portfolio_id}:{fund_code}:{investment_name}")
+            .as_bytes(),
+    );
+    sqlx::query(
+        "INSERT INTO assets (id, asset_type, display_name, currency)
+         VALUES ($1, 'private_investment', $2, 'USD')
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(asset_id)
+    .bind(&display_name)
+    .execute(&mut *tx)
+    .await?;
+
+    let allocated = household_value * share;
+    let source = format!("{SOURCE_TYPE}:{}:valuation", record.natural_key);
+    let content_hash = hex::encode(Sha256::digest(
+        format!("{source}:{effective_date}:{allocated}").as_bytes(),
+    ));
+    let observation_id = Uuid::new_v5(
+        &Uuid::NAMESPACE_URL,
+        format!(
+            "obolargus:allocation-observation:{asset_id}:{effective_date}:{source}:{allocated}"
+        )
+        .as_bytes(),
+    );
+    sqlx::query(
+        r#"INSERT INTO market_observations
+              (id, asset_id, kind, interval_seconds, valid_at, source, known_at,
+               content_hash, close, adjclose, volume, currency, adjustment, retracted)
+           VALUES ($1, $2, 'eod', 0, $3, $4, $5, $6, $7, $7, 0, 'USD', 'unadjusted', FALSE)
+           ON CONFLICT DO NOTHING"#,
+    )
+    .bind(observation_id)
+    .bind(asset_id)
+    .bind(valid_at)
+    .bind(&source)
+    .bind(known_at)
+    .bind(content_hash)
+    .bind(allocated)
+    .execute(&mut *tx)
+    .await?;
+
+    let position_source = format!("{source}:position");
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM position_history
+            WHERE portfolio_id = $1 AND asset_id = $2 AND valid_at = $3
+              AND source = $4 AND known_at = $5
+        )",
+    )
+    .bind(portfolio_id)
+    .bind(asset_id)
+    .bind(valid_at)
+    .bind(&position_source)
+    .bind(known_at)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !exists {
+        let position_history_id = Uuid::new_v5(
+            &Uuid::NAMESPACE_URL,
+            format!(
+                "obolargus:allocation-position-history:{portfolio_id}:{asset_id}:{effective_date}:{known_at}"
+            )
+            .as_bytes(),
+        );
+        sqlx::query(
+            r#"INSERT INTO position_history
+                  (id, portfolio_id, asset_id, valid_at, known_at, quantity, source, event_id)
+               VALUES ($1, $2, $3, $4, $5, 1, $6, NULL)"#,
+        )
+        .bind(position_history_id)
+        .bind(portfolio_id)
+        .bind(asset_id)
+        .bind(valid_at)
+        .bind(known_at)
+        .bind(&position_source)
+        .execute(&mut *tx)
+        .await?;
+    }
+    sqlx::query(
+        r#"INSERT INTO positions (portfolio_id, asset_id, quantity, as_of)
+           VALUES ($1, $2, 1, $3)
+           ON CONFLICT (portfolio_id, asset_id) DO UPDATE
+           SET quantity = EXCLUDED.quantity,
+               as_of = GREATEST(positions.as_of, EXCLUDED.as_of)"#,
+    )
+    .bind(portfolio_id)
+    .bind(asset_id)
+    .bind(valid_at)
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]

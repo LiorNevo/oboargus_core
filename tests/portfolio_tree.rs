@@ -14,6 +14,7 @@ use obolargus_core::portfolio_tree::{
 use obolargus_core::temporal::{FactInput, FactSubject, FactValue, KnownAt, ValidAt};
 use rust_decimal::Decimal;
 use serde_json::json;
+use sqlx::PgPool;
 use uuid::Uuid;
 
 fn valid(raw: &str) -> ValidAt {
@@ -41,6 +42,50 @@ fn find_node<'a>(
         }
     }
     None
+}
+
+async fn seed_position_value(
+    pool: &PgPool,
+    portfolio_id: Uuid,
+    value: &str,
+    valid_date: &str,
+    known_at: &str,
+) {
+    let asset = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO assets (id, asset_type, display_name, currency)
+         VALUES ($1, 'stock', 'Test asset', 'USD')",
+    )
+    .bind(asset)
+    .execute(pool)
+    .await
+    .expect("asset");
+    sqlx::query(
+        "INSERT INTO position_history
+             (id, portfolio_id, asset_id, valid_at, known_at, quantity, source, event_id)
+         VALUES ($1, $2, $3, $4, $5, 1, 'test:position', NULL)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(portfolio_id)
+    .bind(asset)
+    .bind(valid(valid_date).as_datetime())
+    .bind(known(known_at).as_datetime())
+    .execute(pool)
+    .await
+    .expect("position");
+    obolargus_core::temporal::write_fact(
+        pool,
+        FactInput {
+            subject: FactSubject::Asset(obolargus_core::domain::id::AssetId::from_uuid(asset)),
+            fact_type: "nav".to_string(),
+            valid_at: valid(valid_date),
+            known_at: known(known_at),
+            source: "test:nav".to_string(),
+            value: FactValue::Decimal { value: dec(value) },
+        },
+    )
+    .await
+    .expect("nav");
 }
 
 #[tokio::test]
@@ -420,19 +465,7 @@ async fn shared_allocation_nets_source_and_adds_to_recipient() {
     .expect("recipient")
     .portfolio_id;
 
-    obolargus_core::temporal::write_fact(
-        &pool,
-        FactInput {
-            subject: FactSubject::Portfolio(PortfolioId::from_uuid(source)),
-            fact_type: "portfolio_value".to_string(),
-            valid_at: valid("2026-01-01"),
-            known_at: known("2026-02-01T00:00:00Z"),
-            source: "bx:valuation:seed".to_string(),
-            value: FactValue::Decimal { value: dec("1000") },
-        },
-    )
-    .await
-    .expect("value fact");
+    seed_position_value(&pool, source, "300", "2026-01-01", "2026-02-01T00:00:00Z").await;
     obolargus_core::temporal::write_fact(
         &pool,
         FactInput {

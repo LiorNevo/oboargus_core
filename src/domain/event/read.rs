@@ -39,3 +39,37 @@ pub async fn list_events_for_position(
     .await?;
     Ok(rows)
 }
+
+/// Lists events across all portfolios or one portfolio, newest first.
+pub async fn list_events(
+    pool: &PgPool,
+    portfolio_id: Option<PortfolioId>,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<Event>, i64), DomainError> {
+    let portfolio = portfolio_id.map(|id| id.as_uuid());
+    let total: i64 = sqlx::query_scalar(
+        r#"
+        SELECT COUNT(*) FROM events
+        WHERE ($1::uuid IS NULL OR portfolio_id = $1 OR to_portfolio_id = $1)
+        "#,
+    )
+    .bind(portfolio)
+    .fetch_one(pool)
+    .await?;
+    let rows: Vec<Event> = sqlx::query_as(
+        r#"
+        SELECT id, event_type, effective_date, quantity_delta, recorded_at, portfolio_id, asset_id, to_portfolio_id
+        FROM events
+        WHERE ($1::uuid IS NULL OR portfolio_id = $1 OR to_portfolio_id = $1)
+        ORDER BY effective_date DESC, recorded_at DESC, id DESC
+        LIMIT $2 OFFSET $3
+        "#,
+    )
+    .bind(portfolio)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(pool)
+    .await?;
+    Ok((rows, total))
+}

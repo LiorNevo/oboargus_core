@@ -11,4 +11,4 @@ mod tests;
 
 pub use create::create_event;
 pub use entity::{Event, EventType, NewEvent};
-pub use read::{get_event, list_events_for_position};
+pub use read::{get_event, list_events, list_events_for_position};

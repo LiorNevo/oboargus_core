@@ -41,7 +41,7 @@ async fn bx_node(pool: &PgPool, valid_at: ValidAt, known_at: Option<KnownAt>) ->
 
 struct Fixture {
     root: Uuid,
-    fund_portfolio: Uuid,
+    fund_asset: Uuid,
     bx_units: Uuid,
 }
 
@@ -53,6 +53,7 @@ async fn seed(pool: &PgPool) -> Fixture {
     let fund_portfolio = Uuid::new_v4();
     let bx_units = Uuid::new_v4();
     let bx_asset = Uuid::new_v4();
+    let fund_asset = Uuid::new_v4();
     let document = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO bx_approved_datasets
@@ -196,12 +197,48 @@ async fn seed(pool: &PgPool) -> Fixture {
     .await
     .expect("market");
     project_bx_temporal(pool).await.expect("projection");
+    sqlx::query(
+        "INSERT INTO assets (id, asset_type, display_name, currency)
+         VALUES ($1, 'private_equity_fund_interest', 'BREP X position', 'USD')",
+    )
+    .bind(fund_asset)
+    .execute(pool)
+    .await
+    .expect("fund asset");
+    sqlx::query(
+        "INSERT INTO position_history
+             (id, portfolio_id, asset_id, valid_at, known_at, quantity, source, event_id)
+         VALUES (gen_random_uuid(), $1, $2, '2026-09-30T00:00:00Z',
+                 '2026-11-01T00:00:00Z', 1, 'test:fund-position', NULL)",
+    )
+    .bind(fund_portfolio)
+    .bind(fund_asset)
+    .execute(pool)
+    .await
+    .expect("fund position");
+    obolargus_core::temporal::write_fact(
+        pool,
+        obolargus_core::temporal::FactInput {
+            subject: obolargus_core::temporal::FactSubject::Asset(
+                obolargus_core::domain::id::AssetId::from_uuid(fund_asset),
+            ),
+            fact_type: "nav".to_string(),
+            valid_at: valid("2026-09-30"),
+            known_at: known("2026-11-01T00:00:00Z"),
+            source: "test:fund-position".to_string(),
+            value: obolargus_core::temporal::FactValue::Decimal {
+                value: rust_decimal::Decimal::from(65700),
+            },
+        },
+    )
+    .await
+    .expect("fund nav");
     ensure_portfolio_tree(pool, "owner-test", true, Utc::now())
         .await
         .expect("bootstrap unified tree");
     Fixture {
         root,
-        fund_portfolio,
+        fund_asset,
         bx_units,
     }
 }
@@ -355,10 +392,10 @@ async fn bx_tree_prefers_a_later_restatement_and_hides_it_from_as_known() {
     write_fact(
         &pool,
         FactInput {
-            subject: FactSubject::Portfolio(obolargus_core::domain::id::PortfolioId::from_uuid(
-                fixture.fund_portfolio,
+            subject: FactSubject::Asset(obolargus_core::domain::id::AssetId::from_uuid(
+                fixture.fund_asset,
             )),
-            fact_type: "portfolio_value".to_string(),
+            fact_type: "nav".to_string(),
             valid_at: valid("2026-09-30"),
             known_at: known("2026-12-01T00:00:00Z"),
             source: "bx:valuation:restated".to_string(),

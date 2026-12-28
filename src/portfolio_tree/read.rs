@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, RoundingStrategy};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
@@ -94,15 +94,6 @@ impl NodeRow {
 }
 
 #[derive(Clone, FromRow)]
-struct FactRow {
-    subject_id: Uuid,
-    value: Decimal,
-    valid_at: DateTime<Utc>,
-    known_at: DateTime<Utc>,
-    source: String,
-}
-
-#[derive(Clone, FromRow)]
 struct RemainingRow {
     subject_id: Uuid,
     value: Decimal,
@@ -150,7 +141,6 @@ struct AllocationDatapointRow {
     kind: String,
     allocated_amount: Decimal,
     share: Decimal,
-    valid_at: DateTime<Utc>,
     known_at: DateTime<Utc>,
     source: String,
 }
@@ -170,12 +160,7 @@ struct DirectValue {
 
 #[derive(Clone, Default)]
 struct AllocAgg {
-    value: Option<Decimal>,
     remaining: Option<Decimal>,
-    value_at: Option<DateTime<Utc>>,
-    known_at: Option<DateTime<Utc>>,
-    holding_ids: Vec<Uuid>,
-    names: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -294,59 +279,17 @@ impl TreeData {
             // All descendants are unvalued; coverage stays none.
         }
 
-        // Shared-interest netting: subtract allocations from the source.
-        if let Some(source_alloc) = self.alloc_source.get(&row.portfolio_id) {
-            if let Some(allocated) = source_alloc.value {
-                match value {
-                    Some(current) => {
-                        let net = current - allocated;
-                        if net < Decimal::ZERO {
-                            value = Some(Decimal::ZERO);
-                            partial = true;
-                            unpriced_ids.extend(source_alloc.holding_ids.iter().copied());
-                            unpriced_names.extend(source_alloc.names.iter().cloned());
-                        } else {
-                            value = Some(net);
-                        }
-                    }
-                    None => {
-                        partial = true;
-                        unpriced_ids.extend(source_alloc.holding_ids.iter().copied());
-                        unpriced_names.extend(source_alloc.names.iter().cloned());
-                    }
-                }
-            }
-            if let Some(allocated_remaining) = source_alloc.remaining
-                && let Some(current) = remaining
-            {
-                let net = current - allocated_remaining;
-                remaining = Some(net.max(Decimal::ZERO));
-            }
+        // Shared-interest allocations are metadata; value comes from positions.
+        if let Some(source_alloc) = self.alloc_source.get(&row.portfolio_id)
+            && let Some(allocated_remaining) = source_alloc.remaining
+            && let Some(current) = remaining
+        {
+            remaining = Some((current - allocated_remaining).max(Decimal::ZERO));
         }
-
-        // Shared-interest netting: add allocations to the recipient.
-        if let Some(recipient) = self.alloc_recipient.get(&row.portfolio_id) {
-            if let Some(allocated) = recipient.value {
-                match value {
-                    Some(current) => {
-                        value = Some(current + allocated);
-                        value_source = Some(if value_source.is_some() {
-                            "aggregate".to_string()
-                        } else {
-                            "allocation".to_string()
-                        });
-                    }
-                    None => {
-                        value = Some(allocated);
-                        value_source = Some("allocation".to_string());
-                    }
-                }
-                value_at = max_dt(value_at, recipient.value_at);
-                known_at = max_dt(known_at, recipient.known_at);
-            }
-            if let Some(allocated_remaining) = recipient.remaining {
-                remaining = Some(remaining.unwrap_or(Decimal::ZERO) + allocated_remaining);
-            }
+        if let Some(recipient) = self.alloc_recipient.get(&row.portfolio_id)
+            && let Some(allocated_remaining) = recipient.remaining
+        {
+            remaining = Some(remaining.unwrap_or(Decimal::ZERO) + allocated_remaining);
         }
 
         let coverage = if value.is_none() {
@@ -449,27 +392,6 @@ async fn load_tree_data(
     let valid_ts = valid_at.as_datetime();
     let known_ts = known_at.map(|at| at.as_datetime());
 
-    let facts: Vec<FactRow> = if ids.is_empty() {
-        Vec::new()
-    } else {
-        sqlx::query_as(
-            r#"SELECT DISTINCT ON (f.subject_id)
-                      f.subject_id, v.value, f.valid_at, f.known_at, f.source
-               FROM temporal_facts f
-               JOIN fact_decimal_values v ON v.fact_id = f.id
-               WHERE f.subject_kind = 'portfolio' AND f.fact_type = 'portfolio_value'
-                 AND NOT f.retracted AND f.valid_at <= $2
-                 AND ($3::timestamptz IS NULL OR f.known_at <= $3)
-                 AND f.subject_id = ANY($1)
-               ORDER BY f.subject_id, f.valid_at DESC, f.known_at DESC, f.id DESC"#,
-        )
-        .bind(&ids)
-        .bind(valid_ts)
-        .bind(known_ts)
-        .fetch_all(pool)
-        .await?
-    };
-
     let remaining_rows: Vec<RemainingRow> = if ids.is_empty() {
         Vec::new()
     } else {
@@ -510,17 +432,59 @@ async fn load_tree_data(
     };
 
     let asset_ids: Vec<Uuid> = positions.iter().map(|position| position.asset_id).collect();
-    let asset_names: HashMap<Uuid, String> = if asset_ids.is_empty() {
+    let (asset_names, asset_currencies): (HashMap<Uuid, String>, HashMap<Uuid, String>) =
+        if asset_ids.is_empty() {
+            (HashMap::new(), HashMap::new())
+        } else {
+            let rows: Vec<(Uuid, String, String)> =
+                sqlx::query_as("SELECT id, display_name, currency FROM assets WHERE id = ANY($1)")
+                    .bind(&asset_ids)
+                    .fetch_all(pool)
+                    .await?;
+            let names = rows
+                .iter()
+                .map(|(id, name, _)| (*id, name.clone()))
+                .collect();
+            let currencies = rows
+                .iter()
+                .map(|(id, _, currency)| (*id, currency.clone()))
+                .collect();
+            (names, currencies)
+        };
+
+    let needed_currencies: HashSet<String> = asset_currencies
+        .values()
+        .filter(|currency| !currency.eq_ignore_ascii_case("USD"))
+        .map(|currency| currency.to_ascii_uppercase())
+        .collect();
+    let fx_rates: HashMap<String, Decimal> = if needed_currencies.is_empty() {
         HashMap::new()
     } else {
-        sqlx::query_as::<_, (Uuid, String)>(
-            "SELECT id, display_name FROM assets WHERE id = ANY($1)",
+        let rows: Vec<(String, Decimal)> = sqlx::query_as(
+            r#"SELECT a.display_name, COALESCE(o.close, o.price)
+               FROM assets a
+               JOIN LATERAL (
+                 SELECT mo.close, mo.price
+                 FROM market_observations mo
+                 WHERE mo.asset_id = a.id AND mo.kind = 'eod' AND mo.interval_seconds = 0
+                   AND NOT mo.retracted AND COALESCE(mo.close, mo.price) IS NOT NULL
+                   AND mo.valid_at <= $1
+                   AND ($2::timestamptz IS NULL OR mo.known_at <= $2)
+                 ORDER BY mo.valid_at DESC, mo.known_at DESC, mo.id DESC
+                 LIMIT 1
+               ) o ON TRUE
+               WHERE a.asset_type = 'fx_rate' AND a.display_name LIKE 'USD/%'"#,
         )
-        .bind(&asset_ids)
+        .bind(valid_ts)
+        .bind(known_ts)
         .fetch_all(pool)
-        .await?
-        .into_iter()
-        .collect()
+        .await?;
+        rows.into_iter()
+            .filter_map(|(name, rate)| {
+                let quote = name.strip_prefix("USD/")?.to_ascii_uppercase();
+                (rate > Decimal::ZERO).then_some((quote, rate))
+            })
+            .collect()
     };
 
     let prices: HashMap<Uuid, PriceRow> = if asset_ids.is_empty() {
@@ -564,27 +528,6 @@ async fn load_tree_data(
     };
 
     let mut direct: HashMap<Uuid, DirectValue> = HashMap::new();
-    for fact in &facts {
-        let source = if fact.source.contains("bx:valuation") {
-            "valuation".to_string()
-        } else {
-            fact.source.clone()
-        };
-        direct.insert(
-            fact.subject_id,
-            DirectValue {
-                value: Some(fact.value),
-                source,
-                value_at: Some(fact.valid_at),
-                known_at: Some(fact.known_at),
-                remaining: None,
-                holdings: Vec::new(),
-                unpriced_ids: Vec::new(),
-                unpriced_names: Vec::new(),
-                coverage: Coverage::Complete,
-            },
-        );
-    }
     let remaining_map: HashMap<Uuid, Decimal> = remaining_rows
         .into_iter()
         .map(|row| (row.subject_id, row.value))
@@ -598,20 +541,28 @@ async fn load_tree_data(
             .push(position);
     }
     for (portfolio_id, portfolio_positions) in positions_by_portfolio {
-        if direct.contains_key(&portfolio_id) {
-            continue;
-        }
         let mut holdings = Vec::new();
+        let mut holding_values: Vec<Decimal> = Vec::new();
         let mut unpriced_ids = Vec::new();
         let mut unpriced_names = Vec::new();
-        let mut total = Decimal::ZERO;
         let mut value_at: Option<DateTime<Utc>> = None;
         let mut known_at: Option<DateTime<Utc>> = None;
         for position in portfolio_positions {
-            match prices.get(&position.asset_id) {
-                Some(price) => {
-                    let value = position.quantity * price.price;
-                    total += value;
+            let currency = asset_currencies
+                .get(&position.asset_id)
+                .cloned()
+                .unwrap_or_else(|| "USD".to_string());
+            let fx_rate = if currency.eq_ignore_ascii_case("USD") {
+                Some(Decimal::ONE)
+            } else {
+                fx_rates.get(&currency.to_ascii_uppercase()).copied()
+            };
+            match (prices.get(&position.asset_id), fx_rate) {
+                (Some(price), Some(rate)) => {
+                    let raw_value = position.quantity * price.price / rate;
+                    let rounded =
+                        raw_value.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
+                    holding_values.push(rounded);
                     value_at = max_dt(value_at, Some(price.valid_at));
                     known_at = max_dt(known_at, Some(price.known_at));
                     holdings.push(PortfolioHolding {
@@ -623,15 +574,16 @@ async fn load_tree_data(
                         quantity: decimal_string(position.quantity),
                         quantity_as_of: position.valid_at.date_naive().to_string(),
                         price: decimal_string(price.price),
+                        currency: currency.clone(),
                         price_source: price.source_kind.clone(),
                         price_source_id: price.source.clone(),
                         price_adjustment: price.adjustment.clone(),
                         price_as_of: price.valid_at.date_naive().to_string(),
                         price_known_at: price.known_at.to_rfc3339(),
-                        value: decimal_string(value),
+                        value: decimal_string(rounded),
                     });
                 }
-                None => {
+                _ => {
                     value_at = max_dt(value_at, Some(position.valid_at));
                     known_at = max_dt(known_at, Some(position.known_at));
                     unpriced_ids.push(position.asset_id);
@@ -644,6 +596,11 @@ async fn load_tree_data(
                 }
             }
         }
+        let value = if holdings.is_empty() {
+            None
+        } else {
+            Some(holding_values.iter().copied().sum())
+        };
         let coverage = if holdings.is_empty() {
             Coverage::None
         } else if unpriced_ids.is_empty() {
@@ -657,11 +614,6 @@ async fn load_tree_data(
             holdings[0].price_source.clone()
         } else {
             "position".to_string()
-        };
-        let value = if holdings.is_empty() {
-            None
-        } else {
-            Some(total)
         };
         direct.insert(
             portfolio_id,
@@ -700,7 +652,7 @@ async fn load_tree_data(
     } else {
         sqlx::query_as(
             r#"SELECT DISTINCT ON (holding_id, kind)
-                      holding_id, kind, allocated_amount, share, valid_at, known_at, source
+                      holding_id, kind, allocated_amount, share, known_at, source
                FROM allocation_datapoints
                WHERE owner_id = $1 AND holding_id = ANY($2)
                  AND valid_at <= $3
@@ -742,23 +694,12 @@ async fn load_tree_data(
             .unwrap_or(holding.holdings_share);
         let remaining = holding.household_capital_invested * effective_share;
         let recipient = alloc_recipient.entry(holding.portfolio_id).or_default();
-        if let Some(point) = valuation {
-            recipient.value =
-                Some(recipient.value.unwrap_or(Decimal::ZERO) + point.allocated_amount);
-            recipient.value_at = max_dt(recipient.value_at, Some(point.valid_at));
-            recipient.known_at = max_dt(recipient.known_at, Some(point.known_at));
-        }
         recipient.remaining = Some(recipient.remaining.unwrap_or(Decimal::ZERO) + remaining);
         if let Some(source_id) = holding.source_portfolio_id
             && source_id != holding.portfolio_id
         {
             let source = alloc_source.entry(source_id).or_default();
-            if let Some(point) = valuation {
-                source.value = Some(source.value.unwrap_or(Decimal::ZERO) + point.allocated_amount);
-            }
             source.remaining = Some(source.remaining.unwrap_or(Decimal::ZERO) + remaining);
-            source.holding_ids.push(holding.id);
-            source.names.push(holding.investment_name.clone());
         }
         let known_at = valuation
             .map(|point| point.known_at)

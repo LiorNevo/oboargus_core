@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, NaiveDate, Utc};
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, RoundingStrategy};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
@@ -351,23 +351,8 @@ pub async fn resolved_portfolio_at(
         children: Vec::new(),
     };
 
-    if let Some((value, value_at, known, source)) =
-        portfolio_value_at(pool, portfolio_id, valid_at, known_at).await?
-    {
-        node.value = Some(value);
-        node.value_source = Some(if source.contains("bx:valuation") {
-            "valuation".to_string()
-        } else {
-            source
-        });
-        node.value_as_of = Some(value_at);
-        node.known_at = Some(known);
-        node.remaining_capital =
-            portfolio_remaining_capital_at(pool, portfolio_id, valid_at, known_at).await?;
-        node.coverage = Coverage::Complete;
-        return Ok(Some(node));
-    }
-
+    node.remaining_capital =
+        portfolio_remaining_capital_at(pool, portfolio_id, valid_at, known_at).await?;
     let positions = positions_at(pool, portfolio_id, valid_at, known_at).await?;
     if positions.is_empty() {
         return Ok(Some(node));
@@ -375,7 +360,8 @@ pub async fn resolved_portfolio_at(
     for position in positions {
         match asset_price_at(pool, position.asset_id, valid_at, known_at).await? {
             Some(price) => {
-                let value = position.quantity * price.price;
+                let value = (position.quantity * price.price)
+                    .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
                 node.components.push(ValuationComponent {
                     asset_id: position.asset_id,
                     quantity: position.quantity,
