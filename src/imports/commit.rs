@@ -311,6 +311,11 @@ pub async fn commit_session(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    if let Err(error) =
+        crate::documents::jobs::enqueue_import_session(pool, owner_id, session_id).await
+    {
+        tracing::warn!(%error, session_id = %session_id, "could not enqueue committed imports for indexing");
+    }
     Ok(CommitReport {
         session_id,
         commit_id,
@@ -423,6 +428,11 @@ pub async fn discard_session(pool: &PgPool, owner_id: &str, session_id: Uuid) ->
         return Err(ImportError::Conflict(format!(
             "session {session_id} cannot be discarded"
         )));
+    }
+    if let Err(error) =
+        crate::documents::index::remove_session_sources(pool, owner_id, session_id).await
+    {
+        tracing::warn!(%error, session_id = %session_id, "could not remove discarded session from document index");
     }
     Ok(())
 }

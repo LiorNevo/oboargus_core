@@ -54,6 +54,16 @@ pub fn valid_mcp_tool_name_code(code: u64) -> (valid: bool)
     (97 <= code && code <= 122) || (48 <= code && code <= 57) || code == 95
 }
 
+/// Whether a document search result limit is within the documented 1..=20
+/// bounds (FR-007 of spec 050).
+#[allow(clippy::manual_range_contains)]
+pub fn valid_search_limit(limit: u64) -> (valid: bool)
+    ensures
+        valid == (1 <= limit && limit <= 20),
+{
+    1 <= limit && limit <= 20
+}
+
 /// Whether a root ordinal is within the three fixed portfolio tree roots.
 pub fn valid_portfolio_root_ordinal(ordinal: u64) -> (valid: bool)
     ensures

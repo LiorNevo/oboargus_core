@@ -24,6 +24,9 @@ pub mod bx_wealth;
 /// Generic multi-source document import platform.
 pub mod imports;
 
+/// Document RAG processing, hybrid retrieval, and lifecycle index (spec 050).
+pub mod documents;
+
 /// Allocation of household holdings to person-level portfolios.
 pub mod portfolio_allocations;
 

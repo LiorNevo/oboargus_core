@@ -70,6 +70,16 @@ pub(crate) fn env_lock() -> std::sync::MutexGuard<'static, ()> {
 
 /// All high-level tables, in dependency order.
 const TABLES: &[&str] = &[
+    // Document RAG index (spec 050). Children first.
+    "document_index_query_logs",
+    "document_index_runs",
+    "document_index_jobs",
+    "document_index_postings",
+    "document_index_embeddings",
+    "document_index_chunks",
+    "document_index_sections",
+    "document_index_sources",
+    "document_index_documents",
     // MCP invocation audit (spec 046).
     "mcp_tool_invocations",
     // Generic import platform (spec 040). Children first.

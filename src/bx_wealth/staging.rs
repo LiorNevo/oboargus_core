@@ -718,5 +718,10 @@ pub async fn approve_dataset_with_overrides(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    if let Err(error) =
+        crate::documents::jobs::enqueue_bx_dataset(pool, &dataset.owner_id, id).await
+    {
+        tracing::warn!(%error, dataset_id = %id, "could not enqueue approved BX documents for indexing");
+    }
     Ok(())
 }

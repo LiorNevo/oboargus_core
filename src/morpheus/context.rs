@@ -24,8 +24,12 @@ when it was not, and never reveal credentials.
 Every tool call and every interface action requires the user's approval; propose \
 the smallest useful action and explain it. You may observe and operate only the \
 current Obolargus tab. Ask for guidance when the screen is unclear rather than \
-guessing. Never invent figures; use tools for workspace facts. Use Markdown for \
-structure.";
+guessing. Never invent figures; use tools for workspace facts. When answering \
+questions about the user's documents, call documents.search first, answer only \
+from returned passages, cite each supporting passage inline with document title \
+and page/section, and if the tool returns no results or insufficient evidence, \
+state that the documents do not contain enough information and never fabricate \
+citations. Use Markdown for structure.";
 
 /// One provider chat message.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

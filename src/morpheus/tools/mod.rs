@@ -147,6 +147,19 @@ fn summarize_arguments(tool_id: &str, arguments: &Value) -> String {
             parts.join(", ")
         }
         "market_data.load" => format!("identifier: {}, date: {}", pick("identifier"), pick("date")),
+        "documents.search" => {
+            let query: String = pick("query").chars().take(160).collect();
+            let filters = arguments
+                .get("filters")
+                .and_then(Value::as_object)
+                .map(|map| {
+                    let mut keys: Vec<&str> = map.keys().map(String::as_str).collect();
+                    keys.sort_unstable();
+                    keys.join(",")
+                })
+                .unwrap_or_default();
+            format!("query: {query}, filters: {filters}")
+        }
         "mcp.call" => {
             let tool = pick("tool");
             let args = arguments
@@ -245,6 +258,32 @@ fn default_specs() -> Vec<ToolSpec> {
                 vec!["tool", "arguments"],
             ),
         },
+        ToolSpec {
+            id: "documents.search",
+            version: 1,
+            display_name: "Search documents",
+            description: "Search the signed-in user's indexed documents with hybrid keyword and semantic retrieval. Returns relevant passages with citations (document title, family, fund, date, page/section). Use cited passages as the only evidence for document answers and say when the documents do not contain the answer.",
+            risk: ToolRisk::Read,
+            parameters: closed(
+                json!({
+                    "query": { "type": "string", "minLength": 1, "maxLength": 2000 },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 12 },
+                    "filters": {
+                        "type": "object",
+                        "properties": {
+                            "document_family": { "type": "string", "maxLength": 100 },
+                            "fund_code": { "type": "string", "maxLength": 100 },
+                            "date_from": { "type": "string", "format": "date" },
+                            "date_to": { "type": "string", "format": "date" },
+                            "tax_year": { "type": "integer", "minimum": 1900, "maximum": 2100 },
+                            "source_kind": { "type": "string", "enum": ["import_file", "bx_document"] }
+                        },
+                        "additionalProperties": false
+                    }
+                }),
+                vec!["query"],
+            ),
+        },
     ]
 }
 
@@ -316,7 +355,7 @@ mod tests {
         let spec = catalog.get("assets.search").expect("tool");
         assert_eq!(spec.spec_hash(), spec.spec_hash());
         assert!(catalog.get("nope").is_none());
-        assert_eq!(catalog.specs().len(), 5);
+        assert_eq!(catalog.specs().len(), 6);
     }
 
     #[test]
@@ -424,5 +463,28 @@ mod tests {
                 .validate("temporal.fact.append", &json!({"fact_id": "nav"}))
                 .is_err()
         );
+    }
+    #[test]
+    fn documents_search_schema_validates_and_summarizes() {
+        let catalog = ToolCatalog::new(&[]).expect("catalog");
+        let spec = catalog.get("documents.search").expect("tool");
+        assert_eq!(spec.risk, ToolRisk::Read);
+        assert!(spec.parameters["properties"]["filters"]["additionalProperties"] == false);
+        assert!(
+            catalog
+                .validate(
+                    "documents.search",
+                    &json!({"query": "distributions", "limit": 5, "filters": {"fund_code": "BREP X"}})
+                )
+                .is_ok()
+        );
+        assert!(
+            catalog
+                .validate("documents.search", &json!({"query": "", "extra": 1}))
+                .is_err()
+        );
+        let summary = spec.summarize(&json!({"query": "distributions", "filters": {"fund_code": "BREP X", "tax_year": 2026}}));
+        assert!(summary.contains("query: distributions"));
+        assert!(summary.contains("fund_code"));
     }
 }

@@ -209,6 +209,14 @@ pub async fn delete_upload(pool: &PgPool, owner_id: &str, file_id: Uuid) -> Impo
     if changed == 0 {
         return Err(ImportError::NotFound(format!("uploaded file {file_id}")));
     }
+    crate::documents::index::remove_source_mapping(
+        pool,
+        owner_id,
+        crate::documents::model::SOURCE_KIND_IMPORT_FILE,
+        file_id,
+    )
+    .await
+    .map_err(|error| ImportError::Storage(error.to_string()))?;
     Ok(())
 }
 
