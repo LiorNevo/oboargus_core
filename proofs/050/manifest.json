@@ -3,8 +3,8 @@
   "kind": "backend",
   "spec": "050",
   "status": "passed",
-  "source_digest": "8007a1227a0e313493b6ab7039487d87b98da16c48bfadf793ee4bda0b024bbf",
-  "generated_at": "2026-12-29T15:47:30.056328+00:00",
+  "source_digest": "ed9a5564d662f94e1c726e9ed50ef4eeef752440affbd93ee1889ca2ba5d8596",
+  "generated_at": "2026-12-30T04:08:53.873678+00:00",
   "generated_by": "scripts/generate-backend-proof.py",
   "verus": {
     "command": "/home/coder/source/obolargus/scripts/verify-workspace.sh",
@@ -19,6 +19,6 @@
       "src/verified/mod.rs"
     ],
     "log": "proofs/050/verus.log",
-    "log_sha256": "890e102f554fd3531ac45ff342706dacc7d7c875d68f7119b9b766fb5c5fd348"
+    "log_sha256": "6ad2d000b739e899ae4d579151d169c83cd0bacf0c6ee6f3cd8850e87f123738"
   }
 }
