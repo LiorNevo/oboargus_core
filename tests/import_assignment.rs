@@ -217,6 +217,7 @@ fn scope_classifier_covers_exemptions_and_fails_closed_for_unknown_types() {
     }
     for record_type in [
         "document",
+        "tax_document",
         "tax_form",
         "tax_line",
         "tax_record",

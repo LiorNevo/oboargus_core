@@ -23,6 +23,7 @@ pub fn record_scope(record_type: &str) -> &'static str {
         "asset" | "asset_reference" | "market_price" | "market_data" | "price" | "quote"
         | "reference" => SCOPE_ASSET_LEVEL,
         "document"
+        | "tax_document"
         | "tax_form"
         | "tax_line"
         | "tax_record"

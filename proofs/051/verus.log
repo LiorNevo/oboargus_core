@@ -1,0 +1,107 @@
+Verus 0.2026.12.06.d8ac11a, vstd =0.0.0-2026-12-06-0432, Z3 4.16.0, Rust 1.100.1-x86_64-unknown-linux-gnu: OK
+Running cargo verus verify for the workspace
+    Checking smallvec v1.16.6
+    Checking parking_lot_core v0.9.12
+    Checking icu_normalizer v2.4.0
+    Checking parking_lot v0.12.5
+    Checking tokio v1.54.1
+    Checking idna_adapter v1.2.2
+    Checking simd-adler32 v0.3.10
+    Checking idna v1.1.0
+    Checking rten-base v0.28.0
+    Checking url v2.5.9
+    Checking publicsuffix v2.3.0
+   Compiling typeid v1.0.3
+    Checking miniz_oxide v0.9.1
+    Checking rten-parallel v0.28.0
+    Checking cookie_store v0.22.1
+    Checking flate2 v1.1.11
+    Checking rten-tensor v0.28.0
+   Compiling flatbuffers v25.12.19
+    Checking ahash v0.8.16
+    Checking rten-simd v0.28.0
+    Checking fluent-bundle v0.16.0
+    Checking vstd v0.0.0-2026-12-06-0432
+    Checking tokio-util v0.7.20
+    Checking tower v0.5.3
+    Checking tokio-rustls v0.26.6
+    Checking tokio-stream v0.1.19
+    Checking futures-intrusive v0.5.0
+    Checking h2 v0.4.21
+    Checking jsonschema-value v0.65.0
+    Checking fluent v0.17.0
+    Checking sqlx-core v0.9.1
+    Checking zopfli v0.8.4
+    Checking referencing v0.65.0
+    Checking rten-gemm v0.28.0
+    Checking rten-model-file v0.28.0
+    Checking rten-vecmath v0.28.0
+    Checking rten-shape-inference v0.28.0
+    Checking tower-http v0.6.11
+    Checking miniz_oxide v0.8.9
+    Checking fdeflate v0.3.7
+    Checking parking_lot_core v0.10.0
+    Checking num_cpus v1.17.0
+    Checking pxfm v0.2.2
+    Checking zune-core v0.5.4
+    Checking zip v9.9.0
+    Checking lopdf v0.42.0
+    Checking parking_lot v0.13.0
+    Checking rten v0.28.0
+    Checking zune-jpeg v0.5.15
+    Checking i18n-embed v0.16.0
+    Checking png v0.18.1
+    Checking jsonschema-graph v0.65.0
+    Checking rten-imageproc v0.28.0
+    Checking rten-sequence v0.28.0
+    Checking bytemuck v1.25.2
+    Checking byteorder-lite v0.1.0
+    Checking moxcms v0.8.2
+    Checking age v0.13.0
+    Checking rig-http v0.48.0-rc.2
+    Checking calamine v0.40.0
+    Checking sqlx-postgres v0.9.1
+    Checking tower-http v0.7.1
+    Checking dashmap v6.2.1
+    Checking tracing-subscriber v0.3.23
+    Checking hyper v1.13.1
+    Checking governor v0.10.4
+    Checking ocrs v0.14.0
+    Checking image v0.25.10
+    Checking rmcp v3.16.0
+    Checking hyper-util v0.1.21
+    Checking pdf-extract v0.12.1
+    Checking hyper-rustls v0.27.10
+    Checking axum v0.8.9
+    Checking sqlx v0.9.1
+    Checking reqwest v0.13.5
+    Checking jsonschema v0.65.0
+    Checking rig-reqwest v0.48.0-rc.2
+    Checking yahoo_finance_api v5.0.0
+    Checking rig-core v0.48.0-rc.2
+    Checking utoipa-swagger-ui v10.0.2
+    Checking utoipa-axum v0.3.0
+    Checking rig-memory v0.48.0-rc.2
+    Checking rig-agent v0.48.0-rc.2
+    Checking rig v0.48.0-rc.2
+verification results:: 2368 verified, 0 errors
+    Checking lx_engine v1.0.0 (/home/coder/source/obolargus/lx_engine)
+    Checking obolargus_gateway v0.1.0 (/home/coder/source/obolargus/obolargus_gateway)
+verification results:: 4 verified, 0 errors
+verification results:: 0 verified, 0 errors
+verification results:: 35 verified, 0 errors
+    Checking obolargus-core v0.1.0 (/home/coder/source/obolargus/obolargus_core)
+verification results:: 11 verified, 0 errors
+    Checking obolargus-server v0.1.0 (/home/coder/source/obolargus/obolargus_server)
+verification results:: 0 verified, 0 errors
+verification results:: 0 verified, 0 errors
+verification results:: 0 verified, 0 errors
+verification results:: 0 verified, 0 errors
+verification results:: 8 verified, 0 errors
+    Checking obolargus-cli v0.1.0 (/home/coder/source/obolargus/obolargus_cli)
+verification results:: 0 verified, 0 errors
+verification results:: 0 verified, 0 errors
+verification results:: 0 verified, 0 errors
+verification results:: 4 verified, 0 errors
+verification results:: 0 verified, 0 errors
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2m 34s

@@ -74,9 +74,24 @@ pub fn validated_mime(filename: &str, bytes: &[u8]) -> ImportResult<&'static str
     {
         return Ok("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     }
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        return Ok("image/png");
+    }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return Ok("image/jpeg");
+    }
+    if bytes.starts_with(b"II*\x00") || bytes.starts_with(b"MM\x00*") {
+        return Ok("image/tiff");
+    }
     match extension.as_str() {
         "csv" => Ok("text/csv"),
         "txt" => Ok("text/plain"),
+        "png" => Err(ImportError::Unsupported(
+            "file has a PNG extension but no PNG signature".to_string(),
+        )),
+        "jpg" | "jpeg" => Err(ImportError::Unsupported(
+            "file has a JPEG extension but no JPEG signature".to_string(),
+        )),
         "pdf" => Err(ImportError::Unsupported(
             "file has a PDF extension but no PDF signature".to_string(),
         )),

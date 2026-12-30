@@ -27,6 +27,9 @@ pub mod imports;
 /// Document RAG processing, hybrid retrieval, and lifecycle index (spec 050).
 pub mod documents;
 
+/// US tax forecasting and return preparation (spec 051).
+pub mod tax;
+
 /// Allocation of household holdings to person-level portfolios.
 pub mod portfolio_allocations;
 

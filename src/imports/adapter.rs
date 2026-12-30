@@ -169,6 +169,9 @@ impl AdapterRegistry {
             crate::imports::adapters::investment_breakdown::InvestmentBreakdownAdapter,
         ));
         registry.register(Arc::new(crate::imports::adapters::schwab::SchwabAdapter));
+        registry.register(Arc::new(
+            crate::imports::adapters::tax_archive::TaxArchiveAdapter,
+        ));
         registry.register(Arc::new(crate::imports::adapters::td_bank::TdBankAdapter));
         registry.register(Arc::new(crate::imports::adapters::w2::W2Adapter));
         registry

@@ -89,6 +89,32 @@ pub fn valid_portfolio_name_length(length: u64) -> (valid: bool)
     1 <= length && length <= 200
 }
 
+/// Whether a tax forecast horizon has the fixed five-year length (spec 051).
+pub fn valid_tax_forecast_horizon(years: u64) -> (valid: bool)
+    ensures
+        valid == (years == 5),
+{
+    years == 5
+}
+
+/// Whether a tax calendar year is within the supported `2000..=2100` range.
+#[allow(clippy::manual_range_contains)]
+pub fn valid_tax_year(year: i64) -> (valid: bool)
+    ensures
+        valid == (2000 <= year && year <= 2100),
+{
+    2000 <= year && year <= 2100
+}
+
+/// Whether a tax archive scan limit is in `1..=500` documents.
+#[allow(clippy::manual_range_contains)]
+pub fn valid_tax_archive_limit(limit: u64) -> (valid: bool)
+    ensures
+        valid == (1 <= limit && limit <= 500),
+{
+    1 <= limit && limit <= 500
+}
+
 } // verus!
 
 #[cfg(test)]
@@ -147,5 +173,19 @@ mod tests {
         assert!(valid_portfolio_name_length(1));
         assert!(valid_portfolio_name_length(200));
         assert!(!valid_portfolio_name_length(201));
+    }
+
+    #[test]
+    fn tax_bounds_hold() {
+        assert!(valid_tax_forecast_horizon(5));
+        assert!(!valid_tax_forecast_horizon(4));
+        assert!(valid_tax_year(2000));
+        assert!(valid_tax_year(2100));
+        assert!(!valid_tax_year(1999));
+        assert!(!valid_tax_year(2101));
+        assert!(!valid_tax_archive_limit(0));
+        assert!(valid_tax_archive_limit(1));
+        assert!(valid_tax_archive_limit(500));
+        assert!(!valid_tax_archive_limit(501));
     }
 }

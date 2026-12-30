@@ -47,6 +47,11 @@ age.workspace = true
 base64.workspace = true
 calamine.workspace = true
 pdf-extract.workspace = true
+quick-xml.workspace = true
+zip.workspace = true
+ocrs.workspace = true
+rten.workspace = true
+image.workspace = true
 
 [features]
 openapi = ["dep:utoipa"]
@@ -68,3 +73,5 @@ sha2.workspace = true
 hex.workspace = true
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
+quick-xml.workspace = true
+zip.workspace = true

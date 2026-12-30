@@ -1,0 +1,42 @@
+[
+  {
+    "tax_year": 2021,
+    "filing_status": "mfj",
+    "federal": {"agi": "335646.00", "taxable_income": "309508.00", "total_tax": "58036.00", "total_payments": "66191.00", "refund": "8155.00"},
+    "ny": {"agi": "335646.00", "taxable_income": "320000.00", "total_tax": "20800.00", "total_payments": "21800.00", "refund": "1000.00"},
+    "line_count": 20,
+    "linked_lines": 20
+  },
+  {
+    "tax_year": 2022,
+    "filing_status": "mfj",
+    "federal": {"agi": "365706.00", "taxable_income": "339802.00", "total_tax": "69387.00", "total_payments": "71705.00", "refund": "2318.00"},
+    "ny": {"agi": "365706.00", "taxable_income": "348000.00", "total_tax": "23800.00", "total_payments": "25200.00", "refund": "1400.00"},
+    "line_count": 20,
+    "linked_lines": 19
+  },
+  {
+    "tax_year": 2023,
+    "filing_status": "mfj",
+    "federal": {"agi": "416862.00", "taxable_income": "389160.00", "total_tax": "80573.00", "total_payments": "81581.00", "refund": "1008.00"},
+    "ny": {"agi": "416862.00", "taxable_income": "395000.00", "total_tax": "28100.00", "total_payments": "29400.00", "refund": "1300.00"},
+    "line_count": 20,
+    "linked_lines": 20
+  },
+  {
+    "tax_year": 2024,
+    "filing_status": "mfj",
+    "federal": {"agi": "666697.00", "taxable_income": "637478.00", "total_tax": "147180.00", "total_payments": "85802.00", "amount_owed": "61378.00"},
+    "ny": {"agi": "666697.00", "taxable_income": "643000.00", "total_tax": "46800.00", "total_payments": "42982.00", "amount_owed": "3818.00"},
+    "line_count": 20,
+    "linked_lines": 19
+  },
+  {
+    "tax_year": 2025,
+    "filing_status": "mfj",
+    "federal": {"agi": "593423.00", "taxable_income": "561923.00", "total_tax": "139565.00", "total_payments": "139182.00", "amount_owed": "903.00"},
+    "ny": {"agi": "593355.00", "taxable_income": "575305.00", "total_tax": "39408.00", "total_payments": "49667.00", "refund": "10259.00"},
+    "line_count": 20,
+    "linked_lines": 20
+  }
+]

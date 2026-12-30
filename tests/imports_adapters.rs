@@ -56,6 +56,7 @@ fn adapter_descriptors_are_stable() {
     assert!(ids.contains(&"bx_wealth_tax".to_string()));
     assert!(ids.contains(&"investment_breakdown".to_string()));
     assert!(ids.contains(&"schwab".to_string()));
+    assert!(ids.contains(&"tax_archive".to_string()));
     assert!(ids.contains(&"td_bank".to_string()));
     assert!(ids.contains(&"w2".to_string()));
 }
