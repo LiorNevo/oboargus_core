@@ -64,6 +64,14 @@ pub fn valid_search_limit(limit: u64) -> (valid: bool)
     1 <= limit && limit <= 20
 }
 
+/// Whether an embedding vector has at least one dimension.
+pub fn valid_embedding_dimensions(dimensions: u64) -> (valid: bool)
+    ensures
+        valid == (dimensions > 0),
+{
+    dimensions > 0
+}
+
 /// Whether a root ordinal is within the three fixed portfolio tree roots.
 pub fn valid_portfolio_root_ordinal(ordinal: u64) -> (valid: bool)
     ensures
@@ -122,6 +130,12 @@ mod tests {
         assert!(valid_share_basis_points(20));
         assert!(valid_share_basis_points(100));
         assert!(!valid_share_basis_points(101));
+    }
+
+    #[test]
+    fn embedding_dimensions_must_be_positive() {
+        assert!(!valid_embedding_dimensions(0));
+        assert!(valid_embedding_dimensions(1));
     }
 
     #[test]

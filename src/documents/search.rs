@@ -492,3 +492,26 @@ pub async fn query_log_count(pool: &PgPool, owner_id: &str) -> DocumentIndexResu
 pub fn _utc_now() -> DateTime<Utc> {
     Utc::now()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn content_urls_and_snippet_bounds_cover_all_shapes() {
+        let id = Uuid::new_v4();
+        let explicit = serde_json::json!({ "content_url": "/explicit" });
+        assert_eq!(content_url("bx_document", id, Some(&explicit)), "/explicit");
+        assert_eq!(
+            content_url(SOURCE_KIND_BX_DOCUMENT, id, None),
+            format!("/api/bx-wealth/documents/{id}/content")
+        );
+        let metadata = serde_json::json!({ "session_id": "session-1" });
+        assert_eq!(
+            content_url(SOURCE_KIND_IMPORT_FILE, id, Some(&metadata)),
+            format!("/api/imports/session-1/files/{id}/content")
+        );
+        assert_eq!(bounded_snippet("short", 10), "short");
+        assert_eq!(bounded_snippet("abcdef", 3), "abc…");
+    }
+}

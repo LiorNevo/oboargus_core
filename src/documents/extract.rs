@@ -139,3 +139,67 @@ fn extract_spreadsheet_bytes(
     }
     Ok(ExtractedDocument { pages })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extraction_rejects_empty_unsupported_and_broken_documents() {
+        let empty = extract_document("empty.txt", "text/plain", b"").expect_err("empty");
+        assert!(
+            matches!(empty, DocumentIndexError::Unreadable(message) if message.contains("empty"))
+        );
+
+        let unsupported = extract_document("file.bin", "application/octet-stream", b"abc")
+            .expect_err("unsupported");
+        assert!(matches!(unsupported, DocumentIndexError::Unreadable(_)));
+
+        let text_fallback = extract_document("notes.txt", "application/octet-stream", b"hello")
+            .expect("text filename fallback");
+        assert_eq!(
+            text_fallback.pages,
+            vec![ExtractedPage {
+                page: 1,
+                text: "hello".to_string()
+            }]
+        );
+        assert_eq!(text_fallback.page_count(), 1);
+        assert!(!text_fallback.is_empty());
+
+        let bad_pdf =
+            extract_document("bad.pdf", "application/pdf", b"not a pdf").expect_err("bad pdf");
+        assert!(matches!(bad_pdf, DocumentIndexError::Unreadable(_)));
+
+        let bad_sheet = extract_document(
+            "bad.xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            b"not xlsx",
+        )
+        .expect_err("bad spreadsheet");
+        assert!(matches!(bad_sheet, DocumentIndexError::Unreadable(_)));
+    }
+
+    #[test]
+    fn extraction_supports_pdf_and_spreadsheet_fixtures() {
+        let pdf = include_bytes!("../../tests/fixtures/bx_wealth/sample.pdf");
+        let extracted = extract_document("sample.pdf", "application/pdf", pdf).expect("pdf");
+        assert!(!extracted.is_empty());
+        assert!(extracted.page_count() >= 1);
+
+        let xlsx = include_bytes!("../../tests/fixtures/bx_wealth/sample.xlsx");
+        let extracted = extract_document(
+            "sample.xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            xlsx,
+        )
+        .expect("spreadsheet");
+        assert!(!extracted.is_empty());
+        assert!(
+            extracted
+                .pages
+                .iter()
+                .any(|page| page.text.starts_with("Sheet: "))
+        );
+    }
+}

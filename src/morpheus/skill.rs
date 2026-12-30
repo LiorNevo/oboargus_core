@@ -221,4 +221,64 @@ mod tests {
         assert!(verify_body(body, &fingerprint(body)).is_ok());
         assert!(verify_body("changed", &fingerprint(body)).is_err());
     }
+
+    #[test]
+    fn descriptions_and_bodies_enforce_limits() {
+        assert!(validate_description("").is_err());
+        assert!(validate_description(&"a".repeat(MAX_DESCRIPTION_CHARS + 1)).is_err());
+        assert!(validate_description("Review markets").is_ok());
+        assert!(validate_body("   ", 10).is_err());
+        assert!(validate_body("too long", 3).is_err());
+        assert!(validate_body("ok", 2).is_ok());
+    }
+
+    #[test]
+    fn catalog_and_attached_validation_cover_all_failures() {
+        let entry = SkillCatalogEntry {
+            id: "one".to_string(),
+            name: "market-review".to_string(),
+            description: "Review markets".to_string(),
+            fingerprint: fingerprint("body"),
+        };
+        assert!(validate_catalog(std::slice::from_ref(&entry), 0).is_err());
+        let mut missing_id = entry.clone();
+        missing_id.id = " ".to_string();
+        assert!(validate_catalog(&[missing_id], 10).is_err());
+        let mut bad_name = entry.clone();
+        bad_name.name = "Bad Name".to_string();
+        assert!(validate_catalog(&[bad_name], 10).is_err());
+
+        let attached = AttachedSkill {
+            id: "one".to_string(),
+            name: "market-review".to_string(),
+            fingerprint: fingerprint("body"),
+            body: "body".to_string(),
+        };
+        assert!(validate_attached(std::slice::from_ref(&attached), 0).is_err());
+        let mut missing_id = attached.clone();
+        missing_id.id = " ".to_string();
+        assert!(validate_attached(&[missing_id], 10).is_err());
+        let mut bad_fingerprint = attached.clone();
+        bad_fingerprint.fingerprint = "nope".to_string();
+        assert!(validate_attached(&[bad_fingerprint], 10).is_err());
+        assert!(validate_attached(&[attached.clone(), attached], 10).is_err());
+    }
+
+    #[test]
+    fn catalog_prompt_renders_records() {
+        assert_eq!(catalog_prompt(&[]), "");
+        let record = crate::morpheus::model::TurnSkillRecord {
+            id: uuid::Uuid::new_v4(),
+            turn_id: uuid::Uuid::new_v4(),
+            skill_name: "market-review".to_string(),
+            description: "Review markets".to_string(),
+            fingerprint: fingerprint("body"),
+            attached: false,
+            created_at: chrono::Utc::now(),
+        };
+        let prompt = catalog_prompt(&[record]);
+        assert!(prompt.contains("<available-skills>"));
+        assert!(prompt.contains("- market-review: Review markets"));
+        assert!(prompt.ends_with("</available-skills>"));
+    }
 }

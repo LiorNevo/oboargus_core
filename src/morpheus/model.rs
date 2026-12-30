@@ -1365,4 +1365,99 @@ mod tests {
             serde_json::json!("awaiting_action_result")
         );
     }
+
+    #[test]
+    fn remaining_enum_wire_names_are_stable() {
+        let turn_statuses = [
+            (TurnStatus::Queued, "queued"),
+            (TurnStatus::Running, "running"),
+            (TurnStatus::AwaitingApproval, "awaiting_approval"),
+            (TurnStatus::AwaitingObservation, "awaiting_observation"),
+            (TurnStatus::AwaitingActionResult, "awaiting_action_result"),
+            (TurnStatus::AwaitingSkill, "awaiting_skill"),
+            (TurnStatus::Completed, "completed"),
+            (TurnStatus::Stopped, "stopped"),
+            (TurnStatus::Failed, "failed"),
+        ];
+        for (status, wire) in turn_statuses {
+            assert_eq!(status.as_str(), wire);
+        }
+        assert!(!TurnStatus::Running.is_terminal());
+        assert!(TurnStatus::Completed.is_terminal());
+
+        let steps = [
+            (StepKind::Reasoning, "reasoning"),
+            (StepKind::Tool, "tool"),
+            (StepKind::UiAction, "ui_action"),
+            (StepKind::Observation, "observation"),
+            (StepKind::Answer, "answer"),
+            (StepKind::Notice, "notice"),
+            (StepKind::Surface, "surface"),
+            (StepKind::Compaction, "compaction"),
+            (StepKind::Skill, "skill"),
+        ];
+        for (step, wire) in steps {
+            assert_eq!(step.as_str(), wire);
+        }
+        let triggers = [
+            (CompactionTrigger::Automatic, "automatic"),
+            (CompactionTrigger::Manual, "manual"),
+            (CompactionTrigger::Overflow, "overflow"),
+        ];
+        for (trigger, wire) in triggers {
+            assert_eq!(trigger.as_str(), wire);
+        }
+        let compaction_statuses = [
+            (CompactionStatus::Queued, "queued"),
+            (CompactionStatus::Running, "running"),
+            (CompactionStatus::Completed, "completed"),
+            (CompactionStatus::Failed, "failed"),
+            (CompactionStatus::Cancelled, "cancelled"),
+        ];
+        for (status, wire) in compaction_statuses {
+            assert_eq!(status.as_str(), wire);
+        }
+        let surface_statuses = [
+            (SurfaceStatus::Streaming, "streaming"),
+            (SurfaceStatus::Complete, "complete"),
+            (SurfaceStatus::Withdrawn, "withdrawn"),
+            (SurfaceStatus::Failed, "failed"),
+        ];
+        for (status, wire) in surface_statuses {
+            assert_eq!(status.as_str(), wire);
+        }
+        let modes = [
+            (SurfaceActionMode::Action, "action"),
+            (SurfaceActionMode::Continue, "continue"),
+        ];
+        for (mode, wire) in modes {
+            assert_eq!(mode.as_str(), wire);
+        }
+        let action_statuses = [
+            (SurfaceActionStatus::Accepted, "accepted"),
+            (SurfaceActionStatus::Completed, "completed"),
+            (SurfaceActionStatus::Rejected, "rejected"),
+            (SurfaceActionStatus::Stale, "stale"),
+            (SurfaceActionStatus::Failed, "failed"),
+        ];
+        for (status, wire) in action_statuses {
+            assert_eq!(status.as_str(), wire);
+        }
+        let kinds = [
+            (MessageKind::Text, "text"),
+            (MessageKind::SurfaceAction, "surface_action"),
+        ];
+        for (kind, wire) in kinds {
+            assert_eq!(kind.as_str(), wire);
+        }
+        let call_kinds = [
+            (ToolCallKind::Workspace, "workspace"),
+            (ToolCallKind::SurfaceRender, "surface_render"),
+            (ToolCallKind::SurfaceDescribe, "surface_describe"),
+            (ToolCallKind::SurfaceRemove, "surface_remove"),
+        ];
+        for (kind, wire) in call_kinds {
+            assert_eq!(kind.as_str(), wire);
+        }
+    }
 }

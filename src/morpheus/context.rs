@@ -24,12 +24,18 @@ when it was not, and never reveal credentials.
 Every tool call and every interface action requires the user's approval; propose \
 the smallest useful action and explain it. You may observe and operate only the \
 current Obolargus tab. Ask for guidance when the screen is unclear rather than \
-guessing. Never invent figures; use tools for workspace facts. When answering \
-questions about the user's documents, call documents.search first, answer only \
-from returned passages, cite each supporting passage inline with document title \
-and page/section, and if the tool returns no results or insufficient evidence, \
-state that the documents do not contain enough information and never fabricate \
-citations. Use Markdown for structure.";
+guessing. Never invent figures; use tools for workspace facts. Always prefer \
+structured workspace tools (native tools or MCP tools, directly or through \
+mcp.call) first for portfolios, positions, assets, market data, temporal facts, \
+rules, workflows, imports, and other structured data. If no structured tool can \
+answer, the structured lookup fails, or the user explicitly asks about document \
+content, call the document-search tool (`documents.search` in Morpheus or \
+`documents_search` over MCP), which runs both BM25 keyword and semantic vector \
+retrieval. Answer document questions only from returned passages, cite each \
+supporting passage inline with document title and page/section, and if the \
+search returns no results or insufficient evidence, state that the documents do \
+not contain enough information and never fabricate citations. Use Markdown for \
+structure.";
 
 /// One provider chat message.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

@@ -365,3 +365,60 @@ pub fn chunk_document(document_title: &str, pages: &[ExtractedPage]) -> ChunkedD
     );
     ChunkedDocument { sections }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uppercase_headings_and_blank_lines_are_handled() {
+        let pages = vec![ExtractedPage {
+            page: 1,
+            text: "\nSTATEMENT SUMMARY\nAmount 100\n\n".to_string(),
+        }];
+        let chunked = chunk_document("Statement.pdf", &pages);
+        let section = chunked.sections.first().expect("section");
+        assert!(section.section_path.contains("STATEMENT SUMMARY"));
+        assert_eq!(section.chunks.len(), 1);
+        assert!(section.text.contains("Amount 100"));
+    }
+
+    #[test]
+    fn long_lines_split_and_chunks_overlap() {
+        let lines = (0..4)
+            .map(|index| format!("line-{index} {}", "detail ".repeat(180)))
+            .collect::<Vec<_>>();
+        let pages = vec![ExtractedPage {
+            page: 1,
+            text: lines.join("\n"),
+        }];
+        let chunked = chunk_document("Long.pdf", &pages);
+        let chunks = chunked.chunks();
+        assert!(chunks.len() >= 2);
+        assert!(chunks.iter().all(|chunk| !chunk.text.is_empty()));
+        assert!(chunks.iter().all(|chunk| chunk.page_start == Some(1)));
+        let long_single = vec![ExtractedPage {
+            page: 1,
+            text: "word ".repeat(800),
+        }];
+        let split = chunk_document("Split.pdf", &long_single);
+        assert!(split.chunks().len() >= 2);
+        assert!(
+            split
+                .chunks()
+                .iter()
+                .all(|chunk| chunk.text.chars().count() <= 1600)
+        );
+    }
+
+    #[test]
+    fn documents_without_headings_use_the_title_as_the_section_path() {
+        let pages = vec![ExtractedPage {
+            page: 1,
+            text: "plain line one\nplain line two\n".to_string(),
+        }];
+        let chunked = chunk_document("Statement.pdf", &pages);
+        assert_eq!(chunked.sections.len(), 1);
+        assert_eq!(chunked.sections[0].section_path, "Statement.pdf");
+    }
+}

@@ -262,7 +262,7 @@ fn default_specs() -> Vec<ToolSpec> {
             id: "documents.search",
             version: 1,
             display_name: "Search documents",
-            description: "Search the signed-in user's indexed documents with hybrid keyword and semantic retrieval. Returns relevant passages with citations (document title, family, fund, date, page/section). Use cited passages as the only evidence for document answers and say when the documents do not contain the answer.",
+            description: "Search the signed-in user's indexed documents with hybrid BM25 keyword and semantic vector retrieval. Returns relevant passages with citations (document title, family, fund, date, page/section).",
             risk: ToolRisk::Read,
             parameters: closed(
                 json!({
@@ -470,14 +470,12 @@ mod tests {
         let spec = catalog.get("documents.search").expect("tool");
         assert_eq!(spec.risk, ToolRisk::Read);
         assert!(spec.parameters["properties"]["filters"]["additionalProperties"] == false);
-        assert!(
-            catalog
-                .validate(
-                    "documents.search",
-                    &json!({"query": "distributions", "limit": 5, "filters": {"fund_code": "BREP X"}})
-                )
-                .is_ok()
-        );
+        assert!(catalog
+            .validate(
+                "documents.search",
+                &json!({"query": "distributions", "limit": 5, "filters": {"fund_code": "BREP X"}})
+            )
+            .is_ok());
         assert!(
             catalog
                 .validate("documents.search", &json!({"query": "", "extra": 1}))

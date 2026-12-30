@@ -442,8 +442,9 @@ async fn process_ingest_job(
             break;
         }
         for vector in vectors {
-            if runtime.config.embedding_dimensions > 0
-                && vector.len() != runtime.config.embedding_dimensions
+            if crate::verified::valid_embedding_dimensions(
+                runtime.config.embedding_dimensions as u64,
+            ) && vector.len() != runtime.config.embedding_dimensions
             {
                 tracing::warn!(
                     expected = runtime.config.embedding_dimensions,
