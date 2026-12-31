@@ -234,10 +234,15 @@ async fn load_income_inputs(
         ordinary_dividends: get("ordinary_dividends"),
         qualified_dividends: get("qualified_dividends"),
         capital_gains_net: get("long_term_capital_gain") + get("short_term_capital_gain"),
+        long_term_capital_gains: get("long_term_capital_gain"),
+        medicare_wages_input: get("medicare_wages"),
         partnership_ordinary: get("partnership_ordinary"),
         partnership_rental: get("partnership_rental"),
         partnership_other: get("partnership_other"),
         other_income: get("other_income"),
+        adjustments: get("adjustments"),
+        state_additions: get("state_additions"),
+        state_subtractions: get("state_subtractions"),
         foreign_tax_paid: get("foreign_tax"),
         investment_interest_expense: get("investment_interest"),
         ..TaxInputs::default()
@@ -424,6 +429,64 @@ fn expected_summary(calc: &TaxCalculation) -> Value {
     })
 }
 
+#[derive(Debug, Clone, Copy)]
+struct PaySlipTotals {
+    count: i64,
+    gross_pay: Decimal,
+    federal_withholding: Decimal,
+    state_withholding: Decimal,
+}
+
+async fn load_pay_slip_totals(
+    pool: &PgPool,
+    owner_id: &str,
+    household_id: Uuid,
+    tax_year: i32,
+) -> TaxResult<Option<PaySlipTotals>> {
+    let row: (i64, Decimal, Decimal, Decimal) = sqlx::query_as(
+        r#"SELECT COUNT(DISTINCT CASE
+                    WHEN f.field_key = 'pay_slip.gross_pay'
+                      AND (f.status IN ('confirmed','corrected')
+                           OR (f.status = 'extracted' AND f.requires_confirmation = FALSE))
+                    THEN d.id END),
+                  COALESCE(SUM(CASE
+                    WHEN f.field_key = 'pay_slip.gross_pay'
+                      AND (f.status IN ('confirmed','corrected')
+                           OR (f.status = 'extracted' AND f.requires_confirmation = FALSE))
+                    THEN COALESCE(f.confirmed_amount, f.amount, 0::numeric) ELSE 0::numeric END), 0::numeric),
+                  COALESCE(SUM(CASE
+                    WHEN f.field_key = 'pay_slip.federal_withholding'
+                      AND (f.status IN ('confirmed','corrected')
+                           OR (f.status = 'extracted' AND f.requires_confirmation = FALSE))
+                    THEN COALESCE(f.confirmed_amount, f.amount, 0::numeric) ELSE 0::numeric END), 0::numeric),
+                  COALESCE(SUM(CASE
+                    WHEN f.field_key = 'pay_slip.state_withholding'
+                      AND (f.status IN ('confirmed','corrected')
+                           OR (f.status = 'extracted' AND f.requires_confirmation = FALSE))
+                    THEN COALESCE(f.confirmed_amount, f.amount, 0::numeric) ELSE 0::numeric END), 0::numeric)
+           FROM tax_documents d
+           LEFT JOIN tax_extracted_fields f
+             ON f.document_id = d.id AND f.owner_id = d.owner_id
+           WHERE d.owner_id = $1 AND d.household_id = $2
+             AND d.document_family = 'pay_slip' AND d.tax_year = $3
+             AND d.is_out_of_scope = FALSE"#,
+    )
+    .bind(owner_id)
+    .bind(household_id)
+    .bind(tax_year)
+    .fetch_one(pool)
+    .await?;
+    if row.0 == 0 {
+        return Ok(None);
+    }
+    Ok(Some(PaySlipTotals {
+        count: row.0,
+        gross_pay: row.1,
+        federal_withholding: row.2,
+        state_withholding: row.3,
+    }))
+}
+
 async fn compute_run(
     pool: &PgPool,
     owner_id: &str,
@@ -438,7 +501,8 @@ async fn compute_run(
         ));
     }
     let household = crate::tax::intake::ensure_household(pool, owner_id).await?;
-    let (prior_fed, prior_ny) = load_prior_inputs(pool, owner_id, &household, start_year).await?;
+    let (mut prior_fed, mut prior_ny) =
+        load_prior_inputs(pool, owner_id, &household, start_year).await?;
     let prior_year = start_year - 1;
     let mut prior_year_tax: Decimal = sqlx::query_scalar(
         "SELECT COALESCE((key_totals->>'total_tax')::numeric, 0) FROM tax_return_versions
@@ -473,6 +537,13 @@ async fn compute_run(
         if let Ok(calc) = calculate("NY", &prior) {
             prior_year_ny_tax = calc.total_tax;
         }
+    }
+    let pay_slip_totals = load_pay_slip_totals(pool, owner_id, household.id, start_year).await?;
+    if let Some(totals) = pay_slip_totals {
+        prior_fed.wages = totals.gross_pay;
+        prior_ny.wages = totals.gross_pay;
+        prior_fed.withholding = totals.federal_withholding;
+        prior_ny.withholding = totals.state_withholding;
     }
     let cf_fed = crate::tax::carryforward::load_carryforwards(
         pool,
@@ -747,6 +818,18 @@ async fn compute_run(
         let mut hasher = Sha256::new();
         hasher.update(format!("{start_year}|5|{}", fed_rule.version).as_bytes());
         hasher.update(format!("{assumptions:?}").as_bytes());
+        if let Some(totals) = pay_slip_totals {
+            hasher.update(
+                format!(
+                    "|pay_slips|{}|{}|{}|{}",
+                    totals.count,
+                    totals.gross_pay,
+                    totals.federal_withholding,
+                    totals.state_withholding
+                )
+                .as_bytes(),
+            );
+        }
         hex::encode(hasher.finalize())
     };
     Ok((result, fingerprint, fed_rule.version, fed_rule.provisional))

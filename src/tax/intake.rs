@@ -17,7 +17,10 @@ use crate::imports::error::ImportError;
 use crate::imports::storage::{StorageConfig, store_upload};
 use crate::tax::audit::append_audit_event;
 use crate::tax::error::{TaxError, TaxResult};
-use crate::tax::extract::{ExtractOutcome, K1AllocationDraft, extract_outcome, spreadsheet_sheets};
+use crate::tax::extract::{
+    ExtractOutcome, K1AllocationDraft, extract_outcome, extract_outcome_with_family,
+    spreadsheet_sheets,
+};
 use crate::tax::model::{
     DocumentClassification, ExtractedValue, TaxDocument, TaxExtractedField, TaxHousehold,
     TaxIngestJob, mask_identifier, masked_profile,
@@ -335,6 +338,7 @@ pub async fn ingest_folder(
             &outcome,
             supersedes,
             version_label,
+            None,
             actor_id,
         )
         .await
@@ -356,6 +360,7 @@ pub async fn ingest_folder(
             }
         }
     }
+    complete_tax_import_session(pool, owner_id, session.id).await?;
     let _ = crate::tax::validate::reconcile_baselines(pool, owner_id).await;
     let value = counts.to_json();
     append_audit_event(
@@ -371,6 +376,28 @@ pub async fn ingest_folder(
     )
     .await?;
     Ok(value)
+}
+
+async fn complete_tax_import_session(
+    pool: &PgPool,
+    owner_id: &str,
+    session_id: Uuid,
+) -> TaxResult<()> {
+    sqlx::query(
+        "UPDATE import_sessions
+         SET status = 'complete', phase = 'committed', ended_at = NOW()
+         WHERE id = $1 AND owner_id = $2",
+    )
+    .bind(session_id)
+    .bind(owner_id)
+    .execute(pool)
+    .await?;
+    if let Err(error) =
+        crate::documents::jobs::enqueue_import_session(pool, owner_id, session_id).await
+    {
+        tracing::warn!(%error, %session_id, "could not enqueue tax documents for RAG indexing");
+    }
+    Ok(())
 }
 
 #[derive(Default)]
@@ -396,6 +423,150 @@ impl IngestCounts {
             "skipped": self.skipped,
         })
     }
+}
+
+/// Upload one pay slip for a household member and extract its fields.
+///
+/// The file is stored through the existing age-encrypted import storage; text
+/// fields normalize immediately, while OCR fields require owner confirmation.
+pub async fn upload_pay_slip(
+    pool: &PgPool,
+    owner_id: &str,
+    runtime: &TaxRuntime,
+    actor_id: &str,
+    member_key: &str,
+    filename: &str,
+    bytes: &[u8],
+) -> TaxResult<(Value, bool)> {
+    if !runtime.storage.is_configured() {
+        return Err(TaxError::Encryption(
+            "pay slip upload requires encrypted import storage".to_string(),
+        ));
+    }
+    let safe_filename = Path::new(filename.trim())
+        .file_name()
+        .and_then(|name| name.to_str())
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .unwrap_or("pay-slip")
+        .to_string();
+    if bytes.is_empty() {
+        return Err(TaxError::Validation("pay slip file is empty".to_string()));
+    }
+    let household = ensure_household(pool, owner_id).await?;
+    let member = crate::tax::members::member_by_key(&household.taxpayer_profile, member_key)
+        .ok_or_else(|| {
+            TaxError::Validation(format!("unknown household member: {}", member_key.trim()))
+        })?;
+    let mime =
+        crate::imports::detect::validated_mime(&safe_filename, bytes).map_err(map_import_error)?;
+    if !runtime
+        .storage
+        .allowed_mime_types
+        .iter()
+        .any(|allowed| allowed == mime)
+    {
+        return Err(TaxError::Validation(format!(
+            "file type {mime} is not allowed for pay slip uploads"
+        )));
+    }
+    let sha = hex::encode(Sha256::digest(bytes));
+    if let Some(existing) = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM tax_documents WHERE owner_id = $1 AND content_sha256 = $2",
+    )
+    .bind(owner_id)
+    .bind(&sha)
+    .fetch_optional(pool)
+    .await?
+    {
+        return Ok((
+            document_detail_response(pool, owner_id, existing).await?,
+            false,
+        ));
+    }
+    let (text, ocr_unavailable) = if mime.starts_with("image/") {
+        match run_ocr(runtime.ocr.as_ref(), bytes, mime) {
+            Ok(output) => (output.text, false),
+            Err(error) => {
+                tracing::warn!(%error, %safe_filename, "OCR unavailable during pay slip upload");
+                (String::new(), true)
+            }
+        }
+    } else if mime == "application/pdf" {
+        (read_pdf_text(bytes).unwrap_or_default(), false)
+    } else {
+        (String::from_utf8_lossy(bytes).into_owned(), false)
+    };
+    let mut outcome = extract_outcome_with_family(
+        &safe_filename,
+        &text,
+        &[],
+        mime,
+        mime.starts_with("image/").then_some("ocr"),
+        Some("pay_slip"),
+    );
+    if ocr_unavailable {
+        outcome.classification.extraction_method = "ocr".to_string();
+        outcome.classification.extraction_status = "manual_entry_required".to_string();
+        outcome.fields.clear();
+    }
+    let tax_year = outcome.classification.tax_year.ok_or_else(|| {
+        TaxError::Validation(
+            "pay slip must include a pay date, pay period, or tax year".to_string(),
+        )
+    })?;
+    if !(2000..=2100).contains(&tax_year) {
+        return Err(TaxError::Validation(
+            "tax year outside 2000-2100".to_string(),
+        ));
+    }
+    let session =
+        crate::imports::session::create_session(pool, owner_id, "upload", Some("tax_archive"))
+            .await
+            .map_err(map_import_error)?;
+    let stored = store_upload(
+        pool,
+        &runtime.storage,
+        owner_id,
+        session.id,
+        &safe_filename,
+        Some(mime),
+        bytes,
+    )
+    .await
+    .map_err(map_import_error)?;
+    let doc_id = persist_extracted_document(
+        pool,
+        owner_id,
+        &household,
+        stored.file_id,
+        Path::new(&safe_filename),
+        &outcome,
+        None,
+        None,
+        Some((&member.key, &member.name)),
+        actor_id,
+    )
+    .await?;
+    complete_tax_import_session(pool, owner_id, session.id).await?;
+    append_audit_event(
+        pool,
+        owner_id,
+        Some(household.id),
+        actor_id,
+        "pay_slip_uploaded",
+        "document",
+        Some(doc_id),
+        "Pay slip uploaded",
+        json!({
+            "member_key": member.key,
+            "document_family": "pay_slip",
+            "tax_year": tax_year,
+        }),
+    )
+    .await?;
+    let detail = document_detail_response(pool, owner_id, doc_id).await?;
+    Ok((detail, true))
 }
 
 async fn find_supersedes_document(
@@ -463,14 +634,16 @@ async fn persist_extracted_document(
     outcome: &ExtractOutcome,
     supersedes_document_id: Option<Uuid>,
     version_label: Option<&str>,
+    member: Option<(&str, &str)>,
     actor_id: &str,
 ) -> TaxResult<Uuid> {
-    let sha: String =
-        sqlx::query_scalar("SELECT sha256 FROM import_files WHERE id = $1 AND owner_id = $2")
-            .bind(import_file_id)
-            .bind(owner_id)
-            .fetch_one(pool)
-            .await?;
+    let (session_id, sha): (Uuid, String) = sqlx::query_as(
+        "SELECT session_id, sha256 FROM import_files WHERE id = $1 AND owner_id = $2",
+    )
+    .bind(import_file_id)
+    .bind(owner_id)
+    .fetch_one(pool)
+    .await?;
     let doc_id = Uuid::new_v4();
     let filename = path
         .file_name()
@@ -486,8 +659,8 @@ async fn persist_extracted_document(
                document_family, document_subtype, issuer_name, issuer_id_masked, original_filename,
                original_relative_path, page_count, extraction_method, extraction_status,
                extraction_confidence, ocr_metadata, supersedes_document_id, version_label,
-               is_out_of_scope, created_at, updated_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,NOW(),NOW())"#,
+               is_out_of_scope, pay_slip_member_key, pay_slip_member_name, created_at, updated_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,NOW(),NOW())"#,
     )
     .bind(doc_id)
     .bind(owner_id)
@@ -513,6 +686,23 @@ async fn persist_extracted_document(
     .bind(supersedes_document_id)
     .bind(version_label)
     .bind(cls.is_out_of_scope)
+    .bind(member.map(|(key, _)| key))
+    .bind(member.map(|(_, name)| name))
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        r#"INSERT INTO import_documents
+              (id, session_id, file_id, document_family, document_date, period_start, period_end,
+               tax_year, fund_code, jurisdiction, extraction_status, page_count, status)
+           VALUES ($1,$2,$3,$4,NULL,NULL,NULL,$5,NULL,$6,'parsed',NULL,'approved')"#,
+    )
+    .bind(Uuid::new_v4())
+    .bind(session_id)
+    .bind(import_file_id)
+    .bind(&cls.document_family)
+    .bind(cls.tax_year)
+    .bind(&cls.jurisdiction)
     .execute(&mut *tx)
     .await?;
 
@@ -762,6 +952,7 @@ fn income_category_from_field(key: &str) -> Option<(&'static str, &'static str)>
         "1099.qualified_dividends" => Some(("qualified_dividends", "federal")),
         "1099.capital_gains" => Some(("long_term_capital_gain", "federal")),
         "1099.foreign_tax" => Some(("foreign_tax", "federal")),
+        "pay_slip.gross_pay" => Some(("wages", "federal")),
         _ => None,
     }
 }
@@ -772,6 +963,8 @@ fn payment_from_field(key: &str) -> Option<(&'static str, &'static str)> {
         "w2.box17_state_withheld" => Some(("withholding", "NY")),
         "1099.federal_withheld" => Some(("withholding", "federal")),
         "1099.state_withheld" => Some(("withholding", "NY")),
+        "pay_slip.federal_withholding" => Some(("withholding", "federal")),
+        "pay_slip.state_withholding" => Some(("withholding", "NY")),
         _ => None,
     }
 }
@@ -896,7 +1089,7 @@ async fn get_document_row(
                   document_family, document_subtype, issuer_name, issuer_id_masked, original_filename,
                   original_relative_path, page_count, extraction_method, extraction_status,
                   extraction_confidence, ocr_metadata, supersedes_document_id, version_label,
-                  is_out_of_scope, created_at, updated_at
+                  is_out_of_scope, pay_slip_member_key, pay_slip_member_name, created_at, updated_at
            FROM tax_documents WHERE id = $1 AND owner_id = $2"#,
     )
     .bind(document_id)
@@ -1570,6 +1763,7 @@ pub async fn overview(pool: &PgPool, owner_id: &str) -> TaxResult<Value> {
         "filing_status": household.filing_status,
         "taxpayers": household.taxpayer_profile.get("taxpayers").cloned().unwrap_or(json!([])),
         "dependents": household.taxpayer_profile.get("dependents").cloned().unwrap_or(json!([])),
+        "members": crate::tax::members::household_members(&household.taxpayer_profile),
     });
     let latest_ingest = latest_job.as_ref().map(|job| {
         json!({
@@ -1703,7 +1897,8 @@ pub async fn list_documents(
                   d.jurisdiction, d.document_family, d.document_subtype, d.issuer_name,
                   d.issuer_id_masked, d.original_filename, d.original_relative_path, d.page_count,
                   d.extraction_method, d.extraction_status, d.extraction_confidence, d.ocr_metadata,
-                  d.supersedes_document_id, d.version_label, d.is_out_of_scope, d.created_at, d.updated_at
+                  d.supersedes_document_id, d.version_label, d.is_out_of_scope,
+                  d.pay_slip_member_key, d.pay_slip_member_name, d.created_at, d.updated_at
            FROM tax_documents d
            WHERE d.owner_id = $1
              AND ($2::int IS NULL OR d.tax_year = $2)
@@ -1768,6 +1963,8 @@ pub async fn document_list_item(
         "supersedes_document_id": doc.supersedes_document_id,
         "version_label": doc.version_label,
         "is_out_of_scope": doc.is_out_of_scope,
+        "pay_slip_member_key": doc.pay_slip_member_key,
+        "pay_slip_member_name": doc.pay_slip_member_name,
         "content_url": content_url,
     }))
 }

@@ -14,6 +14,7 @@ pub const DOCUMENT_FAMILIES: &[&str] = &[
     "filed_return",
     "form_schedule",
     "w2",
+    "pay_slip",
     "1099_composite",
     "k1",
     "k1_summary",
@@ -145,6 +146,8 @@ pub struct TaxDocument {
     pub supersedes_document_id: Option<Uuid>,
     pub version_label: Option<String>,
     pub is_out_of_scope: bool,
+    pub pay_slip_member_key: Option<String>,
+    pub pay_slip_member_name: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -458,6 +461,32 @@ impl ExtractedValue {
             value,
             amount,
             value_date: None,
+            occurrence: 0,
+            source_page,
+            source_cell: None,
+            source_region: None,
+            source_snippet: Some(snippet),
+            confidence: Some(Decimal::new(98, 2)),
+            extraction_method: "text".to_string(),
+            requires_confirmation: false,
+        }
+    }
+
+    /// Build a date-extracted value stored in ISO form.
+    pub fn date(
+        field_key: impl Into<String>,
+        field_label: impl Into<String>,
+        value_date: NaiveDate,
+        source_page: Option<i32>,
+    ) -> Self {
+        let value = value_date.format("%Y-%m-%d").to_string();
+        let snippet = value.clone();
+        Self {
+            field_key: field_key.into(),
+            field_label: field_label.into(),
+            value,
+            amount: None,
+            value_date: Some(value_date),
             occurrence: 0,
             source_page,
             source_cell: None,

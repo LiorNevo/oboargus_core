@@ -35,6 +35,12 @@ pub struct TaxInputs {
     pub qualified_dividends: Decimal,
     /// Net capital gain or loss (positive gain, negative loss).
     pub capital_gains_net: Decimal,
+    /// Net long-term capital gain included within `capital_gains_net`.
+    #[serde(default)]
+    pub long_term_capital_gains: Decimal,
+    /// W-2 Medicare wages when reported separately from Box 1 wages.
+    #[serde(default)]
+    pub medicare_wages_input: Decimal,
     /// Ordinary partnership/S-corporation income.
     pub partnership_ordinary: Decimal,
     /// Partnership rental real estate income.
@@ -91,9 +97,13 @@ impl TaxInputs {
         positive(self.interest + self.ordinary_dividends + self.capital_gains_net)
     }
 
-    /// Wages and partnership ordinary income exposed to Additional Medicare.
+    /// Wages exposed to Additional Medicare.
     pub fn medicare_wages(&self) -> Decimal {
-        positive(self.wages + self.partnership_ordinary)
+        if self.medicare_wages_input > Decimal::ZERO {
+            positive(self.medicare_wages_input)
+        } else {
+            positive(self.wages + self.partnership_ordinary)
+        }
     }
 
     /// Sum of estimated-like payments.
@@ -249,13 +259,26 @@ pub fn calculate_federal(inputs: &TaxInputs) -> TaxResult<TaxCalculation> {
     let qbi_base = positive(
         inputs.partnership_ordinary + inputs.partnership_rental + inputs.partnership_other,
     );
-    let qbi_limit =
-        positive(agi - deduction - inputs.qualified_dividends - positive(inputs.capital_gains_net));
+    let qbi_limit = positive(
+        agi - deduction - positive(inputs.qualified_dividends) - positive(inputs.capital_gains_net),
+    );
     let qbi_deduction = (qbi_base * Decimal::new(20, 2)).min(qbi_limit * Decimal::new(20, 2));
     let taxable_income = positive(agi - deduction - qbi_deduction);
 
-    let regular_tax =
-        federal::tentative_tax(inputs.tax_year, &inputs.filing_status, taxable_income)?;
+    let preferential = (positive(inputs.qualified_dividends)
+        .min(positive(inputs.ordinary_dividends))
+        + positive(inputs.long_term_capital_gains).min(positive(inputs.capital_gains_net)))
+    .min(taxable_income);
+    let ordinary_taxable = positive(taxable_income - preferential);
+    let ordinary_tax =
+        federal::tentative_tax(inputs.tax_year, &inputs.filing_status, ordinary_taxable)?;
+    let preferential_tax = federal::preferential_tax(
+        inputs.tax_year,
+        &inputs.filing_status,
+        ordinary_taxable,
+        preferential,
+    )?;
+    let regular_tax = (ordinary_tax + preferential_tax).round_dp(2);
 
     let medicare_threshold = federal::medicare_threshold(inputs.tax_year, &inputs.filing_status)?;
     let additional_medicare =
@@ -268,9 +291,17 @@ pub fn calculate_federal(inputs: &TaxInputs) -> TaxResult<TaxCalculation> {
 
     // Credits (nonrefundable, limited to tax before credits).
     let mut credits_breakdown = BTreeMap::new();
-    let child_credit_total =
+    let mut child_credit_total =
         Decimal::from(pack.child_credit_per_child) * Decimal::from(inputs.dependents.max(0));
-    let child_index = (inputs.dependents.max(1) as usize).min(2);
+    let child_threshold = if matches!(inputs.filing_status.as_str(), "mfj" | "qss") {
+        Decimal::from(400_000)
+    } else {
+        Decimal::from(200_000)
+    };
+    if agi > child_threshold {
+        let steps = ((agi - child_threshold) / Decimal::from(1_000)).ceil();
+        child_credit_total = positive(child_credit_total - steps * Decimal::from(50)).round_dp(2);
+    }
     let depcare_limit = if matches!(inputs.filing_status.as_str(), "mfj" | "qss") {
         Decimal::from(pack.dependent_care_limit_mfj)
     } else {
@@ -282,7 +313,6 @@ pub fn calculate_federal(inputs: &TaxInputs) -> TaxResult<TaxCalculation> {
     credits_breakdown.insert("child_tax".to_string(), child_credit_total);
     credits_breakdown.insert("dependent_care".to_string(), dependent_care_credit);
     credits_breakdown.insert("foreign_tax".to_string(), foreign_tax_credit);
-    let _ = child_index;
 
     let pre_credit_tax = (regular_tax + other_taxes).round_dp(2);
     let total_nonrefundable = child_credit_total + dependent_care_credit + foreign_tax_credit;
@@ -359,8 +389,23 @@ pub fn calculate_new_york(inputs: &TaxInputs) -> TaxResult<TaxCalculation> {
         new_york::standard_deduction(inputs.tax_year, &inputs.filing_status, inputs.dependents)?;
     let deduction = standard.max(inputs.itemized_deductions);
     let taxable_income = positive(ny_agi - deduction);
-    let regular_tax =
+    let mut regular_tax =
         new_york::tentative_tax(inputs.tax_year, &inputs.filing_status, taxable_income)?;
+    let (recapture_start, recapture_rate) =
+        if matches!(inputs.filing_status.as_str(), "mfj" | "qss") {
+            (Decimal::from(323_200), Decimal::new(685, 4))
+        } else if matches!(inputs.filing_status.as_str(), "hoh") {
+            (Decimal::from(269_300), Decimal::new(685, 4))
+        } else {
+            (Decimal::from(215_400), Decimal::new(685, 4))
+        };
+    if taxable_income > recapture_start && ny_agi > recapture_start {
+        let flat_tax = (taxable_income * recapture_rate).round_dp(2);
+        let recapture = positive(flat_tax - regular_tax);
+        let phase =
+            positive(ny_agi - recapture_start).min(Decimal::from(50_000)) / Decimal::from(50_000);
+        regular_tax = (regular_tax + recapture * phase).round_dp(2);
+    }
 
     let mut credits_breakdown = BTreeMap::new();
     let depcare_limit = if matches!(inputs.filing_status.as_str(), "mfj" | "qss") {
@@ -372,8 +417,22 @@ pub fn calculate_new_york(inputs: &TaxInputs) -> TaxResult<TaxCalculation> {
         positive(inputs.dependent_care_expenses).min(depcare_limit) * Decimal::new(20, 2);
     let child_care_credit =
         federal_like_depcare * new_york::child_care_credit_rate(inputs.tax_year)?;
-    let empire_state_child_credit = new_york::empire_state_child_credit(inputs.tax_year)?
+    let mut empire_state_child_credit = new_york::empire_state_child_credit(inputs.tax_year)?
         * Decimal::from(inputs.dependents.max(0));
+    let federal_agi = gross_income - adjustments;
+    let child_credit_threshold = if matches!(inputs.filing_status.as_str(), "mfj" | "qss") {
+        Decimal::from(110_000)
+    } else if matches!(inputs.filing_status.as_str(), "single" | "hoh") {
+        Decimal::from(75_000)
+    } else {
+        Decimal::from(55_000)
+    };
+    let rounded_federal_agi = (federal_agi / Decimal::from(1_000)).floor() * Decimal::from(1_000);
+    if rounded_federal_agi > child_credit_threshold {
+        let reduction = (rounded_federal_agi - child_credit_threshold) / Decimal::from(1_000)
+            * Decimal::new(165, 1);
+        empire_state_child_credit = positive(empire_state_child_credit - reduction);
+    }
     credits_breakdown.insert("ny_child_care".to_string(), child_care_credit.round_dp(2));
     credits_breakdown.insert(
         "empire_state_child".to_string(),

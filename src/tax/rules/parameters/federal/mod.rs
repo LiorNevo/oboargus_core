@@ -17,6 +17,10 @@ pub struct FederalParams {
     pub child_credit_per_child: i64,
     pub dependent_care_limit_mfj: i64,
     pub salt_cap: i64,
+    pub ltcg_zero_mfj: i64,
+    pub ltcg_15_mfj: i64,
+    pub ltcg_zero_single: i64,
+    pub ltcg_15_single: i64,
 }
 
 pub mod y2021;

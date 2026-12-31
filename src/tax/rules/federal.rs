@@ -57,6 +57,33 @@ pub fn tentative_tax(
     Ok(tax.round_dp(2))
 }
 
+/// Tax on qualified dividends and net long-term gains stacked above ordinary income.
+pub fn preferential_tax(
+    year: i32,
+    filing_status: &str,
+    ordinary_taxable: Decimal,
+    preferential_income: Decimal,
+) -> TaxResult<Decimal> {
+    if preferential_income <= Decimal::ZERO {
+        return Ok(Decimal::ZERO);
+    }
+    let p = params(year)?;
+    let (zero_top, fifteen_top) = if matches!(filing_status, "mfj" | "qss") {
+        (dec_from_i64(p.ltcg_zero_mfj), dec_from_i64(p.ltcg_15_mfj))
+    } else {
+        (
+            dec_from_i64(p.ltcg_zero_single),
+            dec_from_i64(p.ltcg_15_single),
+        )
+    };
+    let ordinary = ordinary_taxable.max(Decimal::ZERO);
+    let zero_amount = preferential_income.min((zero_top - ordinary).max(Decimal::ZERO));
+    let remaining = preferential_income - zero_amount;
+    let fifteen_amount = remaining.min((fifteen_top - ordinary - zero_amount).max(Decimal::ZERO));
+    let twenty_amount = remaining - fifteen_amount;
+    Ok((fifteen_amount * Decimal::new(15, 2) + twenty_amount * Decimal::new(20, 2)).round_dp(2))
+}
+
 /// Version string for the federal pack.
 pub fn version(year: i32) -> TaxResult<String> {
     let _ = params(year)?;

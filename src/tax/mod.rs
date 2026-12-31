@@ -8,6 +8,7 @@ pub mod error;
 pub mod extract;
 pub mod forecast;
 pub mod intake;
+pub mod members;
 pub mod model;
 pub mod ocr;
 pub mod package;

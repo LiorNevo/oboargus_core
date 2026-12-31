@@ -7,10 +7,11 @@ use obolargus_core::tax::forecast::{
     ForecastScenarioRequest, ForecastScenarioUpdate, create_scenario, get_scenario, list_scenarios,
     parse_assumptions, update_scenario,
 };
+use obolargus_core::tax::intake::upload_pay_slip;
 
 #[path = "tax_support/mod.rs"]
 mod support;
-use support::{add_carryforward, add_income, add_payment, pool, unique_owner};
+use support::{add_carryforward, add_income, add_payment, pool, runtime, unique_owner};
 
 #[test]
 fn assumptions_validate_ranges_years_and_keys() {
@@ -207,4 +208,76 @@ async fn five_year_forecast_chain_versions_and_carryforwards() {
         .await
         .expect("list");
     assert_eq!(list["total"], 1);
+}
+
+#[tokio::test]
+async fn pay_slip_upload_feeds_current_year_forecast_inputs() {
+    let Some(pool) = pool().await else { return };
+    let owner = unique_owner();
+    let rt = runtime(None);
+    let slip = b"Employer: Example Employer\nPay Date: 12/31/2026\nGross Pay: 10,000.00\nNet Pay: 7,500.00\nFederal Income Tax Withheld: 1,500.00\nState Income Tax Withheld: 500.00\n";
+    let (_, created) = upload_pay_slip(
+        &pool,
+        &owner,
+        &rt,
+        &owner,
+        "taxpayer",
+        "2026-pay-slip.txt",
+        slip,
+    )
+    .await
+    .expect("upload pay slip");
+    assert!(created);
+    let request = ForecastScenarioRequest {
+        tax_year: 2026,
+        name: "Pay slip actuals".to_string(),
+        horizon_years: None,
+        base_return_version_id: None,
+        assumptions: Vec::new(),
+    };
+    let scenario = create_scenario(&pool, &owner, &owner, &request)
+        .await
+        .expect("create scenario");
+    let year = &scenario["latest_run"]["result"]["years"][0];
+    assert_eq!(year["federal"]["expected"]["gross_income"], "10000.00");
+    assert_eq!(year["federal"]["expected"]["payments"], "1500.00");
+    assert_eq!(year["ny"]["expected"]["gross_income"], "10000.00");
+    assert_eq!(year["ny"]["expected"]["payments"], "500.00");
+
+    // A later slip is picked up when the scenario is updated and appended.
+    let second = b"Employer: Example Employer\nPay Date: 12/31/2026\nGross Pay: 2,500.00\nFederal Income Tax Withheld: 300.00\nState Income Tax Withheld: 100.00\n";
+    upload_pay_slip(
+        &pool,
+        &owner,
+        &rt,
+        &owner,
+        "spouse",
+        "2026-12-31-pay-slip-spouse.txt",
+        second,
+    )
+    .await
+    .expect("upload second slip");
+    let updated = update_scenario(
+        &pool,
+        &owner,
+        &owner,
+        scenario["scenario"]["id"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap(),
+        &ForecastScenarioUpdate {
+            name: None,
+            assumptions: None,
+        },
+    )
+    .await
+    .expect("update scenario");
+    let updated_year = &updated["latest_run"]["result"]["years"][0];
+    assert_eq!(
+        updated_year["federal"]["expected"]["gross_income"],
+        "12500.00"
+    );
+    assert_eq!(updated_year["federal"]["expected"]["payments"], "1800.00");
+    assert_eq!(updated_year["ny"]["expected"]["payments"], "600.00");
 }

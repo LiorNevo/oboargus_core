@@ -115,6 +115,15 @@ pub fn valid_tax_archive_limit(limit: u64) -> (valid: bool)
     1 <= limit && limit <= 500
 }
 
+/// Whether pay-slip period day bounds form a valid inclusive span in one year.
+#[allow(clippy::manual_range_contains)]
+pub fn valid_pay_slip_period(start_day: u64, end_day: u64) -> (valid: bool)
+    ensures
+        valid == (1 <= start_day && start_day <= end_day && end_day <= 366),
+{
+    1 <= start_day && start_day <= end_day && end_day <= 366
+}
+
 } // verus!
 
 #[cfg(test)]
@@ -187,5 +196,10 @@ mod tests {
         assert!(valid_tax_archive_limit(1));
         assert!(valid_tax_archive_limit(500));
         assert!(!valid_tax_archive_limit(501));
+        assert!(!valid_pay_slip_period(0, 10));
+        assert!(valid_pay_slip_period(1, 1));
+        assert!(valid_pay_slip_period(1, 366));
+        assert!(!valid_pay_slip_period(10, 9));
+        assert!(!valid_pay_slip_period(1, 367));
     }
 }

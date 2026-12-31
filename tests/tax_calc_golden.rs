@@ -1,8 +1,13 @@
 //! Golden exact-decimal federal and New York calculation tests.
 
 use rust_decimal::Decimal;
+use std::str::FromStr;
 
 use obolargus_core::tax::calc::{TaxInputs, calculate, calculate_federal, calculate_new_york};
+
+fn dec(value: &str) -> Decimal {
+    Decimal::from_str(value).expect("decimal")
+}
 
 #[test]
 fn golden_2025_federal_mfj_calculation_is_exact_decimal() {
@@ -120,4 +125,37 @@ fn rounding_is_deterministic() {
     let second = calculate_federal(&inputs).expect("calc");
     assert_eq!(first, second);
     assert_eq!(first.total_tax.scale(), 2);
+}
+
+#[test]
+fn high_income_2025_uses_preferential_rates_credit_phaseout_and_ny_recapture() {
+    let mut inputs = TaxInputs::new(2025, "mfj", 2);
+    inputs.wages = dec("568718.14");
+    inputs.interest = dec("5934.81");
+    inputs.ordinary_dividends = dec("22407.37");
+    inputs.qualified_dividends = dec("2436.87");
+    inputs.capital_gains_net = dec("2933.53");
+    inputs.long_term_capital_gains = dec("2351.53");
+    inputs.medicare_wages_input = dec("630099.33");
+    inputs.partnership_ordinary = dec("-858.00");
+    inputs.partnership_rental = dec("-4267.00");
+    inputs.partnership_other = dec("-15.00");
+    inputs.other_income = dec("51.00");
+    inputs.adjustments = dec("1481.85");
+    inputs.state_subtractions = dec("68.00");
+
+    let fed = calculate_federal(&inputs).expect("federal");
+    assert_eq!(fed.agi, dec("593423.00"));
+    assert_eq!(fed.taxable_income, dec("561923.00"));
+    assert_eq!(fed.regular_tax, dec("134809.87"));
+    assert_eq!(fed.credits_breakdown["child_tax"], Decimal::ZERO);
+    assert_eq!(fed.additional_medicare, dec("3420.89"));
+    assert_eq!(fed.total_tax, dec("139419.24"));
+
+    let ny = calculate_new_york(&inputs).expect("ny");
+    assert_eq!(ny.agi, dec("593355.00"));
+    assert_eq!(ny.taxable_income, dec("575305.00"));
+    assert_eq!(ny.regular_tax, dec("39408.39"));
+    assert_eq!(ny.credits, Decimal::ZERO);
+    assert_eq!(ny.total_tax, dec("39408.39"));
 }

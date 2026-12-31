@@ -97,11 +97,16 @@ pub async fn build_inputs(
     inputs.interest = get("interest");
     inputs.ordinary_dividends = get("ordinary_dividends");
     inputs.qualified_dividends = get("qualified_dividends");
-    inputs.capital_gains_net = get("long_term_capital_gain") + get("short_term_capital_gain");
+    inputs.long_term_capital_gains = get("long_term_capital_gain");
+    inputs.capital_gains_net = inputs.long_term_capital_gains + get("short_term_capital_gain");
+    inputs.medicare_wages_input = get("medicare_wages");
     inputs.partnership_ordinary = get("partnership_ordinary");
     inputs.partnership_rental = get("partnership_rental");
     inputs.partnership_other = get("partnership_other");
     inputs.other_income = get("other_income");
+    inputs.adjustments = get("adjustments");
+    inputs.state_additions = get("state_additions");
+    inputs.state_subtractions = get("state_subtractions");
     inputs.foreign_tax_paid = get("foreign_tax");
     inputs.investment_interest_expense = get("investment_interest");
     inputs.realized_capital_gains = positive(inputs.capital_gains_net);

@@ -36,5 +36,9 @@ pub fn params() -> FederalParams {
         child_credit_per_child: 2000,
         dependent_care_limit_mfj: 6000,
         salt_cap: 10000,
+        ltcg_zero_mfj: 98900,
+        ltcg_15_mfj: 613700,
+        ltcg_zero_single: 49450,
+        ltcg_15_single: 545500,
     }
 }

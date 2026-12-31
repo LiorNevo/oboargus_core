@@ -5,6 +5,7 @@ pub mod filed_return;
 pub mod income_1099;
 pub mod k1;
 pub mod k1_summary;
+pub mod pay_slip;
 pub mod w2;
 
 use std::io::Cursor;
@@ -110,6 +111,23 @@ pub fn classify(filename: &str, text: &str, mime: &str) -> DocumentClassificatio
         ("ptet_summary", Some("PTET summary".to_string()))
     } else if is_k1 {
         ("k1", Some("Schedule K-1".to_string()))
+    } else if lower_name.contains("pay slip")
+        || lower_name.contains("payslip")
+        || lower_name.contains("paystub")
+        || lower_name.contains("pay stub")
+        || lower_name.contains("pay statement")
+        || lower_text.contains("pay slip")
+        || lower_text.contains("payslip")
+        || lower_text.contains("paystub")
+        || lower_text.contains("pay stub")
+        || lower_text.contains("earnings statement")
+        || lower_text.contains("pay statement")
+        || (lower_text.contains("gross pay")
+            && (lower_text.contains("net pay")
+                || lower_text.contains("pay date")
+                || lower_text.contains("pay period")))
+    {
+        ("pay_slip", Some("Pay slip".to_string()))
     } else if lower_name.contains("w-2")
         || lower_name.contains("w2")
         || lower_name.contains("w2 earnings")
@@ -252,7 +270,35 @@ pub fn extract_outcome(
     mime: &str,
     extraction_method_override: Option<&str>,
 ) -> ExtractOutcome {
+    extract_outcome_with_family(
+        filename,
+        text,
+        sheets,
+        mime,
+        extraction_method_override,
+        None,
+    )
+}
+
+/// Extract fields, optionally forcing a known document family (for example a
+/// browser pay-slip upload whose file name may be generic).
+pub fn extract_outcome_with_family(
+    filename: &str,
+    text: &str,
+    sheets: &[crate::bx_wealth::extract::SheetRows],
+    mime: &str,
+    extraction_method_override: Option<&str>,
+    forced_family: Option<&str>,
+) -> ExtractOutcome {
     let mut classification = classify(filename, text, mime);
+    if let Some(family) = forced_family {
+        classification.document_family = family.to_string();
+        classification.is_out_of_scope = false;
+        classification.document_subtype = match family {
+            "pay_slip" => Some("Pay slip".to_string()),
+            _ => classification.document_subtype,
+        };
+    }
     if let Some(method) = extraction_method_override {
         classification.extraction_method = method.to_string();
     }
@@ -271,6 +317,7 @@ pub fn extract_outcome(
         "filed_return" => filed_return::extract(filename, text, tax_year),
         "form_schedule" => filed_return::extract(filename, text, tax_year),
         "w2" => w2::extract(text, tax_year),
+        "pay_slip" => pay_slip::extract(text),
         "1099_composite" => income_1099::extract(text, tax_year),
         "k1" => {
             let (fields, allocations) = k1::extract(text, tax_year);
@@ -313,7 +360,21 @@ pub fn extract_outcome(
     } else if classification.extraction_method == "text" {
         outcome.classification.extraction_status = "needs_review".to_string();
     }
+    if outcome.classification.document_family == "pay_slip"
+        && outcome.classification.tax_year.is_none()
+    {
+        outcome.classification.tax_year = pay_slip::tax_year_from_fields(&outcome.fields);
+    }
     // Extract issuer/entity identifiers where present.
+    if outcome.classification.issuer_name.is_none()
+        && outcome.classification.document_family == "pay_slip"
+    {
+        outcome.classification.issuer_name = outcome
+            .fields
+            .iter()
+            .find(|field| field.field_key == "pay_slip.employer")
+            .map(|field| field.value.clone());
+    }
     if outcome.classification.issuer_name.is_none() {
         outcome.classification.issuer_name = extract_employer_or_payer(text);
     }
@@ -688,6 +749,40 @@ mod tests {
                 rows: vec![vec!["a".to_string()]],
             };
             assert_eq!(empty_sheet.rows.len(), 1);
+        }
+
+        #[test]
+        fn classifies_pay_slips_and_forces_upload_family() {
+            let named = classify(
+                "2026 Pay Slip.pdf",
+                "Pay Date: 12/31/2026\nGross Pay: 100.00\nNet Pay: 80.00",
+                "application/pdf",
+            );
+            assert_eq!(named.document_family, "pay_slip");
+            assert_eq!(named.document_subtype.as_deref(), Some("Pay slip"));
+            let text_detected = classify(
+                "document.pdf",
+                "Earnings Statement\nPay Date 12/31/2026\nGross Pay 100\nNet Pay 80",
+                "application/pdf",
+            );
+            assert_eq!(text_detected.document_family, "pay_slip");
+            let generic = extract_outcome_with_family(
+                "document.txt",
+                "Employer: Acme\nPay Date: 12/31/2026\nGross Pay: 100.00",
+                &[],
+                "text/plain",
+                None,
+                Some("pay_slip"),
+            );
+            assert_eq!(generic.classification.document_family, "pay_slip");
+            assert_eq!(generic.classification.tax_year, Some(2026));
+            assert_eq!(generic.classification.issuer_name.as_deref(), Some("Acme"));
+            assert!(
+                generic
+                    .fields
+                    .iter()
+                    .any(|field| field.field_key == "pay_slip.gross_pay")
+            );
         }
     }
 }
