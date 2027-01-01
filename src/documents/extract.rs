@@ -53,7 +53,7 @@ pub fn extract_document(
     let lower_mime = mime.to_ascii_lowercase();
     let lower_name = filename.to_ascii_lowercase();
     let is_pdf = lower_mime.contains("pdf") || lower_name.ends_with(".pdf");
-    let extracted = if is_pdf {
+    let mut extracted = if is_pdf {
         let doc = pdf::extract_pdf_bytes(filename, bytes)
             .map_err(|error| DocumentIndexError::Unreadable(error.to_string()))?;
         ExtractedDocument {
@@ -92,6 +92,15 @@ pub fn extract_document(
         return Err(DocumentIndexError::Unreadable(
             "document contains no extractable text".to_string(),
         ));
+    }
+    for page in &mut extracted.pages {
+        if page.text.contains('\0') {
+            page.text = page
+                .text
+                .chars()
+                .filter(|character| !crate::verified::is_nul_char(*character as u32))
+                .collect();
+        }
     }
     Ok(extracted)
 }

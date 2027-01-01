@@ -691,6 +691,10 @@ pub async fn reconcile_sources(pool: &PgPool) -> DocumentIndexResult<u64> {
         WHERE NOT EXISTS (
             SELECT 1 FROM document_index_sources s WHERE s.document_id = d.id
         )
+          AND NOT EXISTS (
+            SELECT 1 FROM document_index_jobs j
+            WHERE j.document_id = d.id AND j.status IN ('queued', 'running')
+        )
         "#,
     )
     .execute(&mut *tx)

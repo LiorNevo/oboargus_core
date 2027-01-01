@@ -145,9 +145,16 @@ fn collect_files(folder: &Path, out: &mut Vec<PathBuf>, limit: usize) -> TaxResu
 }
 
 fn read_pdf_text(bytes: &[u8]) -> Option<String> {
-    pdf_extract::extract_text_from_mem_by_pages(bytes)
+    crate::bx_wealth::extract::pdf::extract_pdf_bytes("tax-document.pdf", bytes)
         .ok()
-        .map(|pages| pages.join("\n"))
+        .map(|document| {
+            document
+                .pages
+                .into_iter()
+                .map(|page| page.text)
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
 }
 
 fn run_ocr(ocr: &dyn OcrEngine, bytes: &[u8], mime: &str) -> Result<OcrOutput, String> {
@@ -230,8 +237,14 @@ pub async fn ingest_folder(
             counts.skipped += 1;
             continue;
         }
-        let mime =
-            crate::imports::detect::validated_mime(&filename, &bytes).map_err(map_import_error)?;
+        let mime = match crate::imports::detect::validated_mime(&filename, &bytes) {
+            Ok(mime) => mime,
+            Err(error) => {
+                tracing::warn!(%error, %filename, "tax archive file validation failed");
+                counts.failed += 1;
+                continue;
+            }
+        };
         let (text, sheets, ocr_unavailable, ocr_error) = match mime {
             m if m.starts_with("image/") => match run_ocr(runtime.ocr.as_ref(), &bytes, m) {
                 Ok(output) => {

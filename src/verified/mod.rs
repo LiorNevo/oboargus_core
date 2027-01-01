@@ -124,6 +124,16 @@ pub fn valid_pay_slip_period(start_day: u64, end_day: u64) -> (valid: bool)
     1 <= start_day && start_day <= end_day && end_day <= 366
 }
 
+/// Whether a Unicode scalar value is the NUL character stripped before
+/// storing extracted document text in PostgreSQL.
+#[allow(clippy::manual_range_contains)]
+pub fn is_nul_char(code: u32) -> (is_nul: bool)
+    ensures
+        is_nul == (code == 0),
+{
+    code == 0
+}
+
 } // verus!
 
 #[cfg(test)]
@@ -182,6 +192,13 @@ mod tests {
         assert!(valid_portfolio_name_length(1));
         assert!(valid_portfolio_name_length(200));
         assert!(!valid_portfolio_name_length(201));
+    }
+
+    #[test]
+    fn nul_character_filter_matches_only_zero() {
+        assert!(is_nul_char(0));
+        assert!(!is_nul_char(b'A' as u32));
+        assert!(!is_nul_char(0x20));
     }
 
     #[test]
