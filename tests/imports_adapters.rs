@@ -36,6 +36,21 @@ fn td_bank_csv_parses_transactions() {
 }
 
 #[test]
+fn td_bank_keeps_duplicate_rows_and_account_running_balance() {
+    let registry = AdapterRegistry::built_in();
+    let text = "Date,Bank RTN,Account Number,Transaction Type,Description,Debit,Credit,Check Number,Account Running Balance\n\
+2026-01-02,011103093,4354678662,DEBIT,Coffee,5.00,,,95.00\n\
+2026-01-02,011103093,4354678662,DEBIT,Coffee,5.00,,,90.00\n";
+    let file = file("transactions.csv", text);
+    let (adapter, _) = registry.detect(&file).expect("adapter");
+    assert_eq!(adapter.descriptor().id, "td_bank");
+    let batch = adapter.parse(&file).unwrap();
+    assert_eq!(batch.records.len(), 2);
+    assert_ne!(batch.records[0].natural_key, batch.records[1].natural_key);
+    assert_eq!(batch.records[0].payload["balance"], "95.00");
+}
+
+#[test]
 fn w2_adapter_extracts_key_totals() {
     let registry = AdapterRegistry::built_in();
     let text = "W-2 Wage and Tax Statement 2025\nWages, tips, other compensation 100000.00\nFederal income tax withheld 12000.00";

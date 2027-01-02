@@ -83,7 +83,9 @@ impl ImportAdapter for TdBankAdapter {
         let description_idx = index("Description");
         let debit_idx = index("Debit");
         let credit_idx = index("Credit");
-        let balance_idx = index("Balance");
+        let balance_idx = index("Balance").or_else(|| index("Account Running Balance"));
+        let mut occurrences: std::collections::HashMap<String, usize> =
+            std::collections::HashMap::new();
         let mut created = 0usize;
         for (row_index, line) in lines.iter().enumerate().skip(1) {
             let cells = split_csv_line(line);
@@ -96,22 +98,24 @@ impl ImportAdapter for TdBankAdapter {
             if date.is_empty() {
                 continue;
             }
+            let description = get(description_idx);
+            let debit = get(debit_idx);
+            let credit = get(credit_idx);
+            let balance = get(balance_idx);
+            let base_key = format!("td:{date}:{description}:{debit}:{credit}");
+            let occurrence = occurrences.entry(base_key.clone()).or_insert(0);
+            let natural_key = format!("{base_key}:{balance}:{occurrence}");
+            *occurrence += 1;
             batch.records.push(CanonicalRecord::new(
                 "transaction",
-                format!(
-                    "td:{}:{}:{}:{}",
-                    date,
-                    get(description_idx),
-                    get(debit_idx),
-                    get(credit_idx)
-                ),
+                natural_key,
                 serde_json::json!({
                     "source": "td_bank",
                     "date": date,
-                    "description": get(description_idx),
-                    "debit": get(debit_idx),
-                    "credit": get(credit_idx),
-                    "balance": get(balance_idx),
+                    "description": description,
+                    "debit": debit,
+                    "credit": credit,
+                    "balance": balance,
                     "row": row_index,
                 }),
             ));

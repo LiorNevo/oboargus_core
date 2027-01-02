@@ -134,6 +134,14 @@ pub fn is_nul_char(code: u32) -> (is_nul: bool)
     code == 0
 }
 
+/// Whether a TD Bank CSV row index refers to a data row after the header.
+pub fn valid_td_bank_data_row(row_index: u64) -> (valid: bool)
+    ensures
+        valid == (row_index >= 1),
+{
+    row_index >= 1
+}
+
 } // verus!
 
 #[cfg(test)]
@@ -199,6 +207,13 @@ mod tests {
         assert!(is_nul_char(0));
         assert!(!is_nul_char(b'A' as u32));
         assert!(!is_nul_char(0x20));
+    }
+
+    #[test]
+    fn td_bank_data_rows_start_after_the_header() {
+        assert!(!valid_td_bank_data_row(0));
+        assert!(valid_td_bank_data_row(1));
+        assert!(valid_td_bank_data_row(1104));
     }
 
     #[test]
